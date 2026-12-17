@@ -182,7 +182,7 @@ dialog h3 { margin-top: 6px; }
 
   .backdrop {
     display: block; position: fixed; inset: 0; background: rgba(0,0,0,.55);
-    z-index: 15; 
+    z-index: 15;
   }
   .backdrop.hidden { display: none; }
   .sidebar {

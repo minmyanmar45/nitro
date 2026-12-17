@@ -39,4 +39,3 @@ def log_epoch(line: str) -> Tuple[float, bool]:
             except ValueError:
                 pass
     return time.time(), True
-

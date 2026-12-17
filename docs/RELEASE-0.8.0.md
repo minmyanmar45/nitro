@@ -17,3 +17,11 @@ The local Python suite, JavaScript syntax and shell syntax checks cover the chan
 Suricata 7.0.3 loaded the complete native observation rules with `-T`. Offline PCAP runs produced zero ACK-probe alerts for established ACK traffic and an ACK-probe alert for repeated unestablished probes. These packets were not sent to a production network.
 
 The release deployment record should be read alongside service health and native rule results. A successful console page load alone does not prove every integration is enforcing. No guarantee of error-free deployment on all distributions, complete attack coverage or immunity to DDoS is made.
+
+## 0.8.1 verification follow-up
+
+- Treat a client closing an HTTPS read during navigation as a normal disconnect, without attempting another error response on the closed TLS socket.
+- Keep the desktop account footer visible while the navigation list scrolls independently.
+- Pin CI OS images; Python 3.9 uses Ubuntu 22.04 because setup-python had no matching runtime on the initial runner image. Python 3.12 and 3.14 checks passed on the first release.
+- 481 local regression tests passed. Live browser checks had no JavaScript errors and no horizontal overflow at 320, 390, 768 and 1024 pixels. An SSH-relayed sample measured overview snapshot requests at 483–2007 ms (6.5 KB decoded), control at 193–247 ms and agent status at 291–538 ms. Cached overview navigation painted in 22 ms. These are samples on one production host, not universal performance guarantees.
+- Upgrade verification preserved accounts and policy. nginx configuration validation and Suricata hot reload succeeded; the public site's normal request still returned HTTP 200. Package and configuration backups were retained.

@@ -347,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
             if route:
                 return route(self)
             return self.send_json({"error": "Not found."}, 404)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
             # Navigation can cancel a read while its bounded query finishes.
             return
         except Exception:  # noqa: BLE001

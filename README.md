@@ -2,12 +2,12 @@
 
 Nitro combines a Python security console, native timed IP bans, web application firewall policy and Suricata network inspection. It collects evidence, explains what was observed, and can apply administrator-controlled responses through UFW, iptables or firewalld. The interface is English and works on desktop, tablet and phone screens.
 
-## Install 0.8.0
+## Install 0.8.1
 
 On a supported, booted systemd host with `curl`, `tar` and `sha256sum`:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.0/nitro-install.sh | sudo bash -s -- --yes
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.1/nitro-install.sh | sudo bash -s -- --yes
 ```
 
 Preview the package and integration plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). The script downloads the versioned source archive over verified HTTPS. It installs core dependencies, detects the existing firewall/web server/sensor, backs up an existing installation, and starts Nitro. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.

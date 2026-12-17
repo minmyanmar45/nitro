@@ -97,7 +97,7 @@ def audit_event(lines):
     if not kind:return None
     command=shlex.join([args[k] for k in sorted(args)]) if args else ''
     if kind=='command' and not args:command='[Executable launch attempt; arguments were not recorded. Inspect original evidence.]'
-    if args and argc>len(args):command+=' [arguments incomplete; inspect original evidence]' 
+    if args and argc>len(args):command+=' [arguments incomplete; inspect original evidence]'
     return dict(epoch=epoch,kind=kind,username=user,effective_user=_name(combined.get('euid')) or _name(combined.get('uid')),session=combined.get('ses',''),tty=combined.get('tty',combined.get('terminal','')),remote=combined.get('addr',combined.get('hostname','')),command=command[:32768],executable=decode(combined.get('exe','')),cwd=decode(combined.get('cwd','')),result=combined.get('res',combined.get('success','unknown')),source='Linux Audit',event_key='audit:'+str(epoch)+':'+serial,evidence='\n'.join(lines)[:65536])
 
 

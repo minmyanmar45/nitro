@@ -844,7 +844,7 @@ function paintWebLive(){
     const isBanned=bannedSet.has(ip);
     const toggle=admin?`<button class="btn small ${isBanned?'':'primary'}" type="button" data-web-toggle="${esc(ip)}" data-banned="${isBanned?1:0}" title="${isBanned?esc(ip)+': remove the Nitro ban only; other layers may still block this IP':' '+esc(ip)+': block IP'}">${isBanned?'Unblock':'Block'}</button>`:'';
     const label=admin?`<button class="ip-block" type="button" data-action="source-inspect" data-ip="${esc(ip)}" title="Inspect all enforcement layers for ${esc(ip)}">${esc(ip)}</button>`:`<span class="mono">${esc(ip)}</span>`;
-    
+
     return `<span class="ip-with-toggle ${admin?'has-ip-action':''}">${label}${toggle}</span>`;
   };
   const accessRow=r=>{

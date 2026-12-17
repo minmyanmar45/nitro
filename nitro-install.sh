@@ -2,7 +2,7 @@
 # Nitro bootstrap: local checkout or versioned GitHub source over verified HTTPS.
 # curl -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh | sudo bash -s -- --yes
 set -Eeuo pipefail
-NITRO_VERSION="${NITRO_VERSION:-v0.8.0}"
+NITRO_VERSION="${NITRO_VERSION:-v0.8.1}"
 if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
  cat <<'EOF'
 Nitro Defense In Depth installer
@@ -31,7 +31,7 @@ if [[ -n "$SCRIPT" && -f "$SCRIPT" ]]; then
   exec bash "$SOURCE/deploy/install-console.sh" "$@"
  fi
 fi
-[[ "$NITRO_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$NITRO_VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Use a release tag (v0.8.0) or full commit ID.' >&2;exit 2; }
+[[ "$NITRO_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$NITRO_VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Use a release tag (v0.8.1) or full commit ID.' >&2;exit 2; }
 for tool in curl tar sha256sum; do command -v "$tool" >/dev/null || { echo "Install $tool first, then retry." >&2;exit 1; };done
 TEMP_DIR="$(mktemp -d)";trap 'rm -rf "$TEMP_DIR"' EXIT
 URL="https://codeload.github.com/minmyanmar45/nitro/tar.gz/$NITRO_VERSION"

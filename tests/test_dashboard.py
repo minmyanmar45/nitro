@@ -1,11 +1,12 @@
 import gzip
+import ssl
 import http.client
 import tempfile
 import threading
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from nitro.webui import dashboard, server, auth, jails
 from nitro.webui.store import Store
 
@@ -63,6 +64,14 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(block.call_args.args[3],129600)
 
 class TransportTests(unittest.TestCase):
+    def test_cancelled_tls_read_does_not_attempt_an_error_response(self):
+        handler=Mock()
+        handler.path='/api/overview'
+        with patch.dict(server.GET_ROUTES, {'/api/overview':Mock(side_effect=ssl.SSLEOFError('Client closed'))}), patch.object(server.traceback,'print_exc') as log:
+            server.Handler.do_GET(handler)
+        handler.send_json.assert_not_called()
+        log.assert_not_called()
+
     def test_static_compression_revalidation_and_api_authentication(self):
         with tempfile.TemporaryDirectory() as d:
             httpd=server.make_server('127.0.0.1',0,Path(d)/'db')

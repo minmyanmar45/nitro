@@ -82,7 +82,7 @@ echo 'Integration discovery: nginx/apache, UFW/firewalld/iptables, auditd, Suric
 for tool in nginx apachectl apache2ctl httpd ufw firewall-cmd iptables auditctl suricata getenforce; do
  if command -v "$tool" >/dev/null;then printf '  %s: available\n' "$tool";fi
 done
-echo 'Existing service states and firewall manager are preserved.' 
+echo 'Existing service states and firewall manager are preserved.'
 ((DO_PACKAGES)) || echo 'Package installation disabled, including optional packages.'
 ((DO_FIREWALL)) || echo 'All firewall changes disabled.'
 ((DRY_RUN)) && { echo 'Dry run: no changes made.'; exit 0; }
@@ -246,4 +246,4 @@ fi
 printf 'Console: %s://%s:%s/\n' "$([[ -n "$TLS_ARGS" ]] && echo https || echo http)" "$HOST" "$PORT"
 echo 'Local access: SSH forward this port, or configure an HTTPS reverse proxy.'
 echo 'NitroBan: built in. NitroWAF needs a compatible nginx/Apache ModSecurity connector and OWASP CRS. Use Host to attach it to the intended site.'
-echo 'Default install observes with dry run enabled. Review the allowlist and switch to active response in Settings when ready.' 
+echo 'Default install observes with dry run enabled. Review the allowlist and switch to active response in Settings when ready.'

@@ -19,13 +19,13 @@ Core packages include Python, YAML, CA certificates, timezone data, audit tools,
 ## Release installation
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.0/nitro-install.sh | sudo bash -s -- --yes
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.1/nitro-install.sh | sudo bash -s -- --yes
 ```
 
 For an auditable local download:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fSLo nitro-install.sh https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.0/nitro-install.sh
+curl --proto '=https' --tlsv1.2 -fSLo nitro-install.sh https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.1/nitro-install.sh
 less nitro-install.sh
 sudo bash nitro-install.sh --yes
 ```
