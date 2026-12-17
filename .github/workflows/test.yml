@@ -1,0 +1,21 @@
+name: Nitro checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.12', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install 'PyYAML>=6.0,<7'
+      - run: python -m unittest discover -s tests
+      - run: node --check nitro/webui/static/app.js
+      - run: bash -n nitro-install.sh deploy/install-console.sh nitro-agent-install.sh
+      - run: bash deploy/build-deb.sh

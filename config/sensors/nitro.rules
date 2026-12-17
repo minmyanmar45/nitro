@@ -1,0 +1,31 @@
+# Passive observation only: packet scans are spoofable and never authorize auto-bans.
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO observe TCP NULL scan"; flags:0; flow:stateless; threshold:type threshold, track by_src, count 3, seconds 60; sid:9901001; rev:1; priority:3;)
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO observe TCP XMAS scan"; flags:FPU; flow:stateless; threshold:type threshold, track by_src, count 3, seconds 60; sid:9901002; rev:1; priority:3;)
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO observe SYN burst"; flags:S; flow:stateless; threshold:type both, track by_src, count 200, seconds 10; sid:9901003; rev:1; priority:3;)
+# Established HTTP transactions: candidates still pass risk scoring and administrator guards.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO SQL union-select URI indicator"; flow:established,to_server; http.uri; content:"union"; nocase; pcre:"/union(?:\s|\+|%20)+(?:all(?:\s|\+|%20)+)?select/i"; sid:9901101; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO shell invocation URI indicator"; flow:established,to_server; http.uri; content:"/bin/sh"; nocase; pcre:"/(?:\x3b|\||%3b|%7c).{0,80}\/bin\/sh/i"; sid:9901102; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO XML external file entity indicator"; flow:established,to_server; http.request_body; content:"<!ENTITY"; nocase; content:"SYSTEM"; nocase; content:"file://"; nocase; sid:9901103; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO NoSQL where sleep indicator"; flow:established,to_server; http.request_body; content:"$where"; content:"sleep("; nocase; sid:9901104; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO template arithmetic URI indicator"; flow:established,to_server; http.uri; content:"{{"; pcre:"/\{\{\s*[0-9]{1,8}\s*\*\s*[0-9]{1,8}\s*\}\}/"; sid:9901105; rev:1; priority:2;)
+# WebGoat-derived established HTTP indicators. Never inspect encrypted TLS payloads here.
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO WebGoat cloud metadata URL indicator"; flow:established,to_server; http.uri; content:"169.254.169.254"; pcre:"/[?&](?:url|uri|dest|endpoint|callback|image)=https?:\/\/169\.254\.169\.254(?::[0-9]{1,5})?\/(?:latest\/(?:meta-data|user-data)|metadata\/instance)\b/i"; sid:9901110; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO WebGoat Java process execution body indicator"; flow:established,to_server; http.request_body; content:"java.lang.ProcessBuilder"; pcre:"/java\.lang\.ProcessBuilder.{0,256}\bstart\s*\(/s"; sid:9901111; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO WebGoat XML external HTTP entity indicator"; flow:established,to_server; http.request_body; content:"<!ENTITY"; nocase; content:"SYSTEM"; nocase; pcre:"/SYSTEM\s+[\x22\x27]https?:\/\//i"; sid:9901112; rev:1; priority:2;)
+
+# Extended inbound TCP/network and plaintext HTTP signatures (MITRE ATT&CK mapped).
+# Stateless packet scan signatures below are observation-only in Nitro.
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO observe TCP FIN scan"; flags:F; flow:not_established,to_server; dsize:0; threshold:type threshold, track by_src, count 3, seconds 60; sid:9901004; rev:2; priority:3;)
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO observe possible TCP ACK probe"; flags:A; flow:not_established,to_server; dsize:0; threshold:type both, track by_src, count 10, seconds 60; sid:9901005; rev:2; priority:3;)
+alert tcp $EXTERNAL_NET any -> $HOME_NET [3306,5432,6379,27017,9200,11211] (msg:"NITRO observe database service inbound probe"; flags:S; flow:to_server; threshold:type threshold, track by_src, count 3, seconds 60; sid:9901201; rev:1; priority:3;)
+alert tcp $EXTERNAL_NET any -> $HOME_NET [3389,445,23,21,1433,5900] (msg:"NITRO observe remote administration or file share probe"; flags:S; flow:to_server; threshold:type threshold, track by_src, count 3, seconds 60; sid:9901212; rev:1; priority:3;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO TRACE method probe"; flow:established,to_server; http.method; content:"TRACE"; sid:9901211; rev:1; priority:3;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO web shell path probe"; flow:established,to_server; http.uri; pcre:"/\/(?:shell|cmd|c99|r57|wso|backdoor|b374k)\.(?:php|jsp|aspx)/i"; sid:9901202; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO vulnerability scanner user agent"; flow:established,to_server; http.user_agent; pcre:"/(?:sqlmap|nikto|nmap|nuclei|gobuster|masscan|zgrab|wpscan|acunetix|dirbuster|hydra|openvas|skipfish|w3af)/i"; sid:9901203; rev:1; priority:2;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO Log4Shell JNDI lookup in URI"; flow:established,to_server; http.uri; pcre:"/\$\{jndi:(?:ldap|rmi|dns|http|iiop):/i"; sid:9901204; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO Log4Shell JNDI lookup in body"; flow:established,to_server; http.request_body; pcre:"/\$\{jndi:(?:ldap|rmi|dns|http|iiop):/i"; sid:9901205; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO Shellshock function definition header"; flow:established,to_server; http.header; content:"() {"; sid:9901206; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO path traversal URI indicator"; flow:established,to_server; http.uri; pcre:"/(?:\.\.\/|%2e%2e%2f|%2e%2e\/|%252e%252e)/i"; sid:9901207; rev:1; priority:2;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO script tag in URI indicator"; flow:established,to_server; http.uri; content:"<script"; nocase; sid:9901208; rev:1; priority:2;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO command injection URI indicator"; flow:established,to_server; http.uri; pcre:"/(?:%3b|%7c|\x3b|\|)\s*(?:cat|wget|curl|bash|sh|nc|id|whoami|uname|python|perl)\b/i"; sid:9901209; rev:1; priority:1;)
+alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"NITRO SSRF internal or metadata target URL"; flow:established,to_server; http.uri; pcre:"/(?:https?|gopher|file):\/\/(?:127\.0\.0\.1|localhost|169\.254\.169\.254|10\.\d{1,3}\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i"; sid:9901210; rev:1; priority:2;)

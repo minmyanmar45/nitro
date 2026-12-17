@@ -1,0 +1,78 @@
+#!/bin/sh
+# Restart Nitro when the local console stops answering on 127.0.0.1:9090.
+# Driven by nitro-watchdog.timer. Safe to run by hand.
+set -u
+
+UNIT=nitro
+STATE=/run/nitro-watchdog
+FAILS=$STATE/fails
+LAST=$STATE/last-restart
+NEED=2          # consecutive failed probes before a restart
+COOLDOWN=120    # do not restart again within this many seconds
+LOG="logger -t nitro-watchdog"
+
+mkdir -p "$STATE"
+
+# Do not fight an administrator who disabled or stopped the unit on purpose.
+if ! systemctl is-enabled --quiet "$UNIT" 2>/dev/null; then
+  $LOG "nitro.service is not enabled; watchdog does nothing"
+  exit 0
+fi
+
+probe() {
+  # The console may run with TLS or in plain HTTP. Try TLS first, then HTTP.
+  /usr/bin/python3 - <<'PY'
+import ssl
+import sys
+import urllib.error
+import urllib.request
+
+context = ssl._create_unverified_context()
+urls = ("https://127.0.0.1:9090/healthz", "http://127.0.0.1:9090/healthz")
+for url in urls:
+    try:
+        with urllib.request.urlopen(url, timeout=5, context=context) as response:
+            if response.status == 200:
+                sys.exit(0)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 404):
+            # The console answered; only the path is unknown on older builds.
+            sys.exit(0)
+    except Exception:
+        continue
+sys.exit(1)
+PY
+}
+
+if probe; then
+  echo 0 > "$FAILS" 2>/dev/null || true
+  exit 0
+fi
+
+count=$(cat "$FAILS" 2>/dev/null || echo 0)
+case "$count" in
+  ''|*[!0-9]*) count=0 ;;
+esac
+count=$((count + 1))
+echo "$count" > "$FAILS" 2>/dev/null || true
+
+if [ "$count" -lt "$NEED" ]; then
+  $LOG "probe failed ($count/$NEED); waiting for the next check"
+  exit 0
+fi
+
+now=$(date +%s)
+last=$(cat "$LAST" 2>/dev/null || echo 0)
+case "$last" in
+  ''|*[!0-9]*) last=0 ;;
+esac
+if [ "$last" -ne 0 ] && [ $((now - last)) -lt "$COOLDOWN" ]; then
+  $LOG "console is down but a restart happened $((now - last))s ago; skipping"
+  exit 0
+fi
+
+$LOG "console did not answer $NEED times; restarting nitro.service"
+echo "$now" > "$LAST" 2>/dev/null || true
+echo 0 > "$FAILS" 2>/dev/null || true
+systemctl restart "$UNIT"
+exit 0

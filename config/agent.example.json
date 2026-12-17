@@ -1,0 +1,17 @@
+{
+  "center_url": "https://nitro-admin.example.com:9090",
+  "enrollment_token_file": "/etc/nitro/enrollment-token",
+  "host_id": "",
+  "interval": 15,
+  "ca": "",
+  "insecure": false,
+  "sensor_mode": "passive",
+  "firewall_backend": "auto",
+  "protected_ips": [],
+  "cloudflare": {
+    "enabled": false,
+    "zone_id": "",
+    "api_token_file": "/etc/nitro/cloudflare-token",
+    "manage": false
+  }
+}

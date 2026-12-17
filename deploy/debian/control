@@ -1,0 +1,14 @@
+Package: nitro
+Version: 0.8.0
+Section: net
+Priority: optional
+Architecture: all
+Conflicts: yandicyber
+Replaces: yandicyber
+Depends: python3 (>= 3.9), python3-yaml, auditd, nginx | apache2, ufw, iptables, ipset, openssh-server
+Recommends: nginx, apache2, libnginx-mod-http-modsecurity, libapache2-mod-security2, modsecurity-crs, apparmor, unattended-upgrades
+Maintainer: Nitro <noreply@nitro.local>
+Description: Defensive cyber security agent and web console for Ubuntu hosts
+ Nitro parses web, API, SSH and database logs, maps findings to OWASP
+ Top 10, OWASP API Top 10 and the cyber kill chain, and writes a report and
+ a reviewed response plan for iptables, fail2ban and ModSecurity. Includes a responsive live defense console. Automatic response requires auto mode and dry-run off.

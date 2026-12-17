@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+systemctl stop nitro-watchdog.timer >/dev/null 2>&1 || true
+systemctl disable nitro-watchdog.timer >/dev/null 2>&1 || true
+systemctl stop nitro >/dev/null 2>&1 || true
+systemctl disable nitro >/dev/null 2>&1 || true
+if [ "${1:-}" = "remove" ] || [ "${1:-}" = "deconfigure" ]; then
+ systemctl disable nitro-network-recovery.service >/dev/null 2>&1 || true
+fi
+rm -f /etc/systemd/system/nitro.service.d/50-resource-limits.conf
+rmdir /etc/systemd/system/nitro.service.d 2>/dev/null || true
+exit 0

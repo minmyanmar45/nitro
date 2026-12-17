@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nitro"
+version = "0.8.0"
+description = "Nitro Defense In Depth: live security console, native bans, WAF and IPS integration"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+dependencies = ["PyYAML>=6.0,<7"]
+
+[project.scripts]
+nitro = "nitro.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["nitro*"]
+
+[tool.setuptools.package-data]
+"nitro.webui" = ["static/*", "cloudflare_ranges.json", "countries.json"]

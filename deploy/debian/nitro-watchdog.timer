@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the Nitro console every minute
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=nitro-watchdog.service
+
+[Install]
+WantedBy=timers.target

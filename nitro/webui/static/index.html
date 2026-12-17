@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nitro Defense In Depth</title>
+<link rel="icon" type="image/svg+xml" href="static/mark.svg?v=3">
+<link rel="stylesheet" href="static/app.css?v=77">
+<link rel="stylesheet" href="static/layout.css?v=8">
+</head>
+<body>
+
+<div id="login" class="login hidden">
+  <form id="login-form" class="card login-card" autocomplete="on">
+    <h1 class="login-brand"><img class="brand-mark" src="static/mark.svg?v=3" alt=""><span>Nitro Defense In Depth</span></h1>
+    <label>Username <input id="login-user" name="username" autocomplete="username" required></label>
+    <label>Password <input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Sign in</button>
+    <p id="login-error" class="error hidden"></p>
+  </form>
+</div>
+
+<div id="backdrop" class="backdrop hidden"></div>
+<div id="app" class="app hidden">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-symbol"><img class="brand-mark" src="static/mark.svg?v=3" alt=""><span id="mode-chip" class="brand-state" role="img" aria-label="Checking protection mode" title="Checking protection mode"></span></div><span>Nitro <small>Defense In Depth</small></span></div>
+    <nav id="nav">
+      <span class="nav-group">OVERVIEW</span>
+      <a href="#overview" data-tab="overview">Overview</a>
+      <span class="nav-group">SECURITY</span>
+      <a href="#cloudflare" data-tab="cloudflare">Cloudflare</a>
+      <a href="#monitor" data-tab="monitor">Live defense</a>
+      <a href="#attacks" data-tab="attacks">Attacks</a>
+      <a href="#countries" data-tab="countries">Countries</a>
+      <a href="#blacklists" data-tab="blacklists">Blacklists</a>
+      <a href="#custom" data-tab="custom">Custom rules</a>
+      <a href="#allowlist" data-tab="allowlist">Allowlist</a>
+      <a href="#vuln" data-tab="vuln">Patching</a>
+      <a href="#firewall" data-tab="firewall">Firewall (server)</a>
+      <a href="#control" data-tab="control">Control</a>
+      <span class="nav-group">SYSTEM</span>
+      <a href="#host" data-tab="host">Host</a>
+      <a href="#activity" data-tab="activity">User activity</a>
+      <a href="#settings" data-tab="settings">Settings</a>
+      <button id="logout" class="nav-signout" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5m4-12 4 4-4 4m-5-4h12"/></svg><span>Sign out</span></button>
+    </nav>
+    <div class="sidebar-foot account-panel">
+      <svg class="account-avatar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></svg>
+      <div class="account-identity"><span class="sidebar-caption">Signed in as</span><div id="user-chip" class="small"></div></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button id="menu-toggle" class="btn menu-toggle" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
+      <h2 id="page-title">Overview</h2>
+      <div class="row">
+        <select id="range" title="Time range">
+          <option value="1">1 hour</option>
+          <option value="6">6 hours</option>
+          <option value="24" selected>24 hours</option>
+          <option value="72">3 days</option>
+          <option value="168">7 days</option>
+        </select>
+        <button id="refresh" class="btn">Refresh</button>
+        <a id="export-csv" class="btn" href="api/export?format=csv&amp;hours=24">CSV</a>
+      </div>
+    </header>
+    <section id="page-guide" class="page-guide" aria-label="Page guide"></section>
+    <section aria-label="Security workspace" id="view" class="view"></section>
+  </main>
+</div>
+
+<dialog id="modal" aria-labelledby="modal-title">
+  <header class="modal-header"><h2 id="modal-title">Details</h2><form method="dialog"><button class="btn close" aria-label="Close dialog" title="Close">×</button></form></header>
+  <div id="modal-body"></div>
+</dialog>
+
+<div id="toast" class="toast hidden"></div>
+<script src="static/app.js?v=110"></script>
+</body>
+</html>

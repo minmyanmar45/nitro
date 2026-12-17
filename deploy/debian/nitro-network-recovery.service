@@ -1,0 +1,11 @@
+[Unit]
+Description=Restore unconfirmed Nitro network changes after boot
+After=network.target
+Before=nitro.service
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=/opt/nitro
+ExecStart=/usr/bin/python3 -m nitro.webui.network_settings recover-all
+TimeoutStartSec=180
+[Install]
+WantedBy=multi-user.target

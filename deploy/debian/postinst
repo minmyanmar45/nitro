@@ -1,0 +1,44 @@
+#!/bin/sh
+set -e
+
+chmod 755 /usr/local/bin/nitro
+mkdir -p /var/lib/nitro
+chmod 750 /var/lib/nitro
+
+# Resource limits are optional: the kernel or a container may refuse them.
+# Install the drop-in, and drop it again if the service will not start with it.
+LIMITS_DIR=/etc/systemd/system/nitro.service.d
+LIMITS=$LIMITS_DIR/50-resource-limits.conf
+if [ -f /usr/share/nitro/nitro-limits.conf ]; then
+  mkdir -p "$LIMITS_DIR"
+  cp /usr/share/nitro/nitro-limits.conf "$LIMITS"
+else
+  rm -f "$LIMITS"
+fi
+
+install -m 755 /usr/share/nitro/nitro-watchdog /usr/local/sbin/nitro-watchdog
+install -m 644 /usr/share/nitro/nitro-watchdog.service /etc/systemd/system/nitro-watchdog.service
+install -m 644 /usr/share/nitro/nitro-watchdog.timer /etc/systemd/system/nitro-watchdog.timer
+
+systemctl daemon-reload
+systemctl enable nitro >/dev/null
+systemctl enable nitro-network-recovery.service >/dev/null
+systemctl restart nitro || true
+sleep 3
+
+if ! systemctl is-active --quiet nitro && [ -f "$LIMITS" ]; then
+  echo "Nitro did not start with memory limits; retrying without them."
+  rm -f "$LIMITS"
+  systemctl daemon-reload
+  systemctl restart nitro || true
+  sleep 3
+fi
+
+systemctl enable nitro-watchdog.timer >/dev/null 2>&1 || true
+systemctl start nitro-watchdog.timer >/dev/null 2>&1 || true
+
+if ! systemctl is-active --quiet nitro; then
+  echo "WARNING: nitro.service is not active. Run: journalctl -u nitro -n 50" >&2
+fi
+
+exit 0

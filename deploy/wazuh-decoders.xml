@@ -1,0 +1,18 @@
+<!-- Nitro Wazuh decoder.
+     Place in /var/ossec/etc/decoders/ or include via ossec.conf.
+     Nitro writes Wazuh-format JSON events to /var/log/nitro/wazuh-events.jsonl. -->
+<decoder name="nitro">
+  <prematch>nitro</prematch>
+</decoder>
+
+<decoder name="nitro-json">
+  <parent>nitro</parent>
+  <plugin_decoder>JSON_Decoder</plugin_decoder>
+</decoder>
+
+<!-- Extract fields from the Nitro event payload -->
+<decoder name="nitro-fields">
+  <parent>nitro-json</parent>
+  <regex type="pcre2">"attack_code"\s*:\s*"([^"]+)"</regex>
+  <order>nitro.attack_code</order>
+</decoder>

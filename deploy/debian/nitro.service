@@ -1,0 +1,30 @@
+[Unit]
+Description=Nitro security console
+After=network.target nginx.service
+# Keep trying forever: a bad boot must not leave the console down for good.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/nitro
+Environment=PYTHONPATH=/opt/nitro
+Environment=NITRO_DB=/var/lib/nitro/nitro.db
+ExecStart=/usr/bin/python3 -m nitro web --host 127.0.0.1 --port 9090
+# A crash, an OOM kill or a stuck process must not leave the console down.
+Restart=always
+RestartSec=5
+# Resource limits live in a drop-in file that the installer removes when the
+# kernel or the container refuses them. They must never block the start.
+OOMScoreAdjust=500
+TasksMax=512
+LimitNOFILE=8192
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+
+[Install]
+WantedBy=multi-user.target
