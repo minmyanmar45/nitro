@@ -699,7 +699,7 @@ function renderMonitorChart(chart){
   const focus=document.body.classList.contains('chart-focus-open');
   const W=focus?Math.max(320,Math.round(box.clientWidth||window.innerWidth||840)):840;
   const H=focus?Math.max(280,Math.min(680,Math.round((window.innerHeight||700)-400))):280;
-  const sig=chart.start+'|'+chart.end+'|'+chart.bucket+'|'+pts.map(p=>p.n+':'+p.h+':'+p.k).join(',')+'|'+chart.total+'|'+W+'x'+H;
+  const sig=chart.start+'|'+chart.end+'|'+chart.bucket+'|'+pts.map(p=>p.n+':'+p.h+':'+(p.c||0)+':'+(p.m||0)+':'+(p.l||0)+':'+(p.i||0)+':'+p.k).join(',')+'|'+chart.total+'|'+W+'x'+H;
   if(box.dataset.sig===sig) return;
   box.dataset.sig=sig;
   const padL=54,padR=18,padT=40,padB=46;
@@ -710,8 +710,11 @@ function renderMonitorChart(chart){
   const y=v=>padT+plotH-(Math.min(v,top)/top)*plotH;
   const totalPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p.n).toFixed(1)}`).join(' ');
   const areaPath=`M${x(0).toFixed(1)} ${y(0).toFixed(1)} `+pts.map((p,i)=>`L${x(i).toFixed(1)} ${y(p.n).toFixed(1)}`).join(' ')+` L${x(pts.length-1).toFixed(1)} ${y(0).toFixed(1)} Z`;
-  const highPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p.h).toFixed(1)}`).join(' ');
-  const blockPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p.k).toFixed(1)}`).join(' ');
+  const critOf=p=>p.c||0, highOf=p=>Math.max(0,(p.h||0)-(p.c||0));
+  const linePath=key=>pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p[key]||0).toFixed(1)}`).join(' ');
+  const critPath=linePath('c'), highPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(highOf(p)).toFixed(1)}`).join(' ');
+  const medPath=linePath('m'), lowPath=linePath('l'), infoPath=linePath('i');
+  const blockPath=linePath('k');
   let grid='';
   for(let i=0;i<=4;i++){
     const v=Math.round(top*i/4),gy=y(v);
@@ -728,7 +731,7 @@ function renderMonitorChart(chart){
     const idx=pts.findIndex(p=>p.t===chart.peak.t);
     if(idx>=0){
       const px=x(idx),py=y(pts[idx].n);
-      const lw=214,lh=38;
+      const lw=310,lh=38;
       const lx=Math.min(Math.max(px-lw/2,padL),W-padR-lw);
       const above=py-padT>lh+18;
       const ly=above?py-lh-18:py+16;
@@ -736,7 +739,7 @@ function renderMonitorChart(chart){
         `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" class="chart-peak-dot"/>`+
         `<g class="chart-callout"><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw}" height="${lh}" rx="9"/>`+
         `<text x="${(lx+lw/2).toFixed(1)}" y="${(ly+16).toFixed(1)}" text-anchor="middle" class="chart-callout-title">Peak · ${esc(chartStamp(chart.peak.t,chart.bucket))}</text>`+
-        `<text x="${(lx+lw/2).toFixed(1)}" y="${(ly+30).toFixed(1)}" text-anchor="middle" class="chart-callout-sub">event ${esc(chart.peak.n)} · high ${esc(chart.peak.h)} · block ${esc(chart.peak.k)}</text></g>`;
+        `<text x="${(lx+lw/2).toFixed(1)}" y="${(ly+30).toFixed(1)}" text-anchor="middle" class="chart-callout-sub">event ${esc(chart.peak.n)} · crit ${esc(chart.peak.c||0)} · high ${esc(Math.max(0,(chart.peak.h||0)-(chart.peak.c||0)))} · med ${esc(chart.peak.m||0)} · low ${esc(chart.peak.l||0)} · info ${esc(chart.peak.i||0)} · block ${esc(chart.peak.k)}</text></g>`;
     }
   }
   let hover='';
@@ -744,30 +747,38 @@ function renderMonitorChart(chart){
   pts.forEach((p,i)=>{
     const hx=Math.max(padL, x(i)-step/2), hw=Math.min(step, W-padR-hx);
     hover+=`<rect x="${hx.toFixed(1)}" y="${padT}" width="${Math.max(1,hw).toFixed(1)}" height="${plotH}" class="chart-hover">`+
-      `<title>${esc(chartWhen(p.t))} · event ${p.n} · high ${p.h} · block ${p.k}</title></rect>`;
+      `<title>${esc(chartWhen(p.t))} · event ${p.n} · critical ${critOf(p)} · high ${highOf(p)} · medium ${p.m||0} · low ${p.l||0} · info ${p.i||0} · block ${p.k}</title></rect>`;
   });
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" class="monitor-chart-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Event count per ${esc(chart.bucket)} seconds">`+
-    '<defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2563eb" stop-opacity=".42"/><stop offset="1" stop-color="#2563eb" stop-opacity="0"/></linearGradient></defs>'+
+    '<defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f172a" stop-opacity=".18"/><stop offset="1" stop-color="#0f172a" stop-opacity="0"/></linearGradient></defs>'+
     grid+
     `<text x="${padL}" y="16" class="chart-axis">Event count</text>`+
     `<text x="${W-padR}" y="16" class="chart-axis" text-anchor="end">Time · Asia/Yangon</text>`+
     `<path d="${areaPath}" fill="url(#chartFill)" stroke="none"/>`+
     hover+
     `<path d="${totalPath}" class="chart-line-total" fill="none"/>`+
+    `<path d="${critPath}" class="chart-line-critical" fill="none"/>`+
     `<path d="${highPath}" class="chart-line-high" fill="none"/>`+
+    `<path d="${medPath}" class="chart-line-medium" fill="none"/>`+
+    `<path d="${lowPath}" class="chart-line-low" fill="none"/>`+
+    `<path d="${infoPath}" class="chart-line-info" fill="none"/>`+
     (chart.blocked?`<path d="${blockPath}" class="chart-line-block" fill="none"/>`:'')+
     peak+xaxis+'</svg>';
   const stats=$('#monitor-chart-stats');
   if(stats) stats.innerHTML=
     `<div class="chart-stat"><span>Total events</span><strong>${esc(chart.total)}</strong></div>`+
-    `<div class="chart-stat"><span>high + critical</span><strong class="red">${esc(chart.high)}</strong></div>`+
-    `<div class="chart-stat"><span>block/ban</span><strong class="amber">${esc(chart.blocked)}</strong></div>`+
+    `<div class="chart-stat"><span>critical</span><strong class="red">${esc(chart.critical??0)}</strong></div>`+
+    `<div class="chart-stat"><span>high</span><strong class="amber">${esc((chart.high||0)-(chart.critical||0))}</strong></div>`+
+    `<div class="chart-stat"><span>medium</span><strong class="violet">${esc(chart.medium??0)}</strong></div>`+
+    `<div class="chart-stat"><span>low</span><strong class="blue">${esc(chart.low??0)}</strong></div>`+
+    `<div class="chart-stat"><span>info</span><strong>${esc(chart.info??0)}</strong></div>`+
+    `<div class="chart-stat"><span>block/ban</span><strong class="green">${esc(chart.blocked)}</strong></div>`+
     `<div class="chart-stat"><span>Peak time</span><strong>${chart.peak&&chart.total?esc(chartStamp(chart.peak.t,chart.bucket)):'—'}</strong></div>`;
   const range=$('#monitor-chart-range');
   if(range) range.textContent=`${chartRangeStamp(chart.start)} → ${chartRangeStamp(chart.end)} · bucket ${Math.round(chart.bucket/60)} minutes`;
   const note=$('#monitor-chart-note');
   if(note) note.textContent=chart.peak&&chart.total
-    ? `${chartWhen(chart.peak.t)} peak events at ${chart.peak.n} events (high: ${chart.peak.h}, block/ban ${chart.peak.k}). ${chart.note||''}`
+    ? `${chartWhen(chart.peak.t)} peak events at ${chart.peak.n} events (critical: ${chart.peak.c||0}, high: ${Math.max(0,(chart.peak.h||0)-(chart.peak.c||0))}, medium: ${chart.peak.m||0}, low: ${chart.peak.l||0}, info: ${chart.peak.i||0}, block/ban ${chart.peak.k}). ${chart.note||''}`
     : (chart.note||'');
 }
 
@@ -955,7 +966,7 @@ function viewOverview() {
       ${[['ov-events','Recorded events','pulse','blue'],['ov-ips','Source IPs','sources','violet'],['ov-high','High + critical','attacks','rose'],['ov-blocked','Active blocked IPs','lock','teal']].map(([id,label,icon,color])=>`<article class="card kpi metric-${color}"><div class="metric-top"><span class="label">${label}</span>${glyph(icon)}</div><div class="value" id="${id}">—</div><div class="note" id="${id}-note">Waiting for telemetry</div></article>`).join('')}
     </div>
     <div class="overview-charts">
-      <section class="card monitor-chart-card" id="overview-chart-card"><div class="section-heading chart-heading"><div><h3>${glyph('pulse')} Activity over time</h3><p class="muted small">Recorded events in the selected period</p></div><button class="btn small" id="overview-chart-fullscreen" type="button" aria-expanded="false">${glyph('expand')}<span>Expand</span></button></div><div class="legend"><span><i class="sw"></i>All events</span><span><i class="sw red"></i>High + critical</span><span><i class="sw amber"></i>Block / ban logs</span></div><div id="monitor-chart" class="monitor-chart"></div><p id="monitor-chart-range" class="muted small"></p><p class="muted small">Logs count recorded actions, including repeated actions for one IP. They are different from active firewall rules.</p></section>
+      <section class="card monitor-chart-card" id="overview-chart-card"><div class="section-heading chart-heading"><div><h3>${glyph('pulse')} Activity over time</h3><p class="muted small">Recorded events in the selected period</p></div><button class="btn small" id="overview-chart-fullscreen" type="button" aria-expanded="false">${glyph('expand')}<span>Expand</span></button></div><div class="legend"><span><i class="sw"></i>All events</span><span><i class="sw red"></i>Critical</span><span><i class="sw amber"></i>High</span><span><i class="sw purple"></i>Medium</span><span><i class="sw blue"></i>Low</span><span><i class="sw gray"></i>Info</span><span><i class="sw green"></i>Block / ban logs</span></div><div id="monitor-chart" class="monitor-chart"></div><p id="monitor-chart-range" class="muted small"></p><p class="muted small">Logs count recorded actions, including repeated actions for one IP. They are different from active firewall rules.</p></section>
       <section class="card"><div class="section-heading"><h3>${glyph('layers')} Severity mix</h3><span class="chip">Selected period</span></div><div id="overview-severity" class="severity-chart"><p class="muted">Waiting for events…</p></div><p class="muted small">Severity describes the indicator, not proof of a successful intrusion.</p></section>
     </div>
     <div class="grid two"><section class="card"><div class="section-heading"><h3>${glyph('attacks')} Attack types</h3><a href="#attacks" class="text-link">Inspect evidence ↗</a></div><div id="ov-attack-types"></div></section><section class="card"><div class="section-heading"><h3>${glyph('layers')} Defense layers</h3><a href="#monitor" class="text-link">Open live defense ↗</a></div><div id="overview-layers"></div><p class="muted small">Blue = all observations · teal = recorded block/ban actions. Empty counts do not establish that a layer is active.</p></section></div>

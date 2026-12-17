@@ -42,10 +42,15 @@ def chart(store: Store, since: float, until: float, event_max: int,
     span = max(60.0, until - since)
     size = next((b for b in CHART_SIZES if span / b <= 30), CHART_SIZES[-1])
     count = max(1, min(60, int(span // size) + 1))
-    points = [{"t": int(since + i * size), "n": 0, "h": 0, "k": 0} for i in range(count)]
+    points = [{"t": int(since + i * size), "n": 0, "h": 0, "k": 0, "c": 0,
+               "m": 0, "l": 0, "i": 0} for i in range(count)]
     rows = store.db.execute(
         "SELECT CAST((epoch-?)/" + str(int(size)) + " AS INTEGER) b, COUNT(*) n, "
         "SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) h, "
+        "SUM(CASE WHEN severity='critical' THEN 1 ELSE 0 END) c, "
+        "SUM(CASE WHEN severity='medium' THEN 1 ELSE 0 END) m, "
+        "SUM(CASE WHEN severity='low' THEN 1 ELSE 0 END) l, "
+        "SUM(CASE WHEN severity='info' THEN 1 ELSE 0 END) i, "
         "SUM(CASE WHEN COALESCE(enforcement,'') IN ('block','ban') THEN 1 ELSE 0 END) k "
         "FROM events WHERE " + where + " GROUP BY b", [int(since), *args]).fetchall()
     for row in rows:
@@ -53,14 +58,24 @@ def chart(store: Store, since: float, until: float, event_max: int,
         if 0 <= index < count:
             points[index]["n"] += int(row["n"] or 0)
             points[index]["h"] += int(row["h"] or 0)
+            points[index]["c"] += int(row["c"] or 0)
+            points[index]["m"] += int(row["m"] or 0)
+            points[index]["l"] += int(row["l"] or 0)
+            points[index]["i"] += int(row["i"] or 0)
             points[index]["k"] += int(row["k"] or 0)
     total = sum(p["n"] for p in points)
     high = sum(p["h"] for p in points)
+    critical = sum(p["c"] for p in points)
+    medium = sum(p["m"] for p in points)
+    low = sum(p["l"] for p in points)
+    info = sum(p["i"] for p in points)
     blocked = sum(p["k"] for p in points)
     peak = max(points, key=lambda p: p["n"]) if total else None
     return {"bucket": int(size), "start": since, "end": until, "points": points,
-            "total": total, "high": high, "blocked": blocked,
-            "peak": {"t": peak["t"], "n": peak["n"], "h": peak["h"], "k": peak["k"]} if peak else None,
+            "total": total, "high": high, "critical": critical,
+            "medium": medium, "low": low, "info": info, "blocked": blocked,
+            "peak": {"t": peak["t"], "n": peak["n"], "h": peak["h"], "c": peak["c"],
+                     "m": peak["m"], "l": peak["l"], "i": peak["i"], "k": peak["k"]} if peak else None,
             "timezone": "Asia/Yangon",
             "note": "Counts stored events only. A separate line shows recorded block/ban actions."}
 

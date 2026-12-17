@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install from a Nitro source directory: sudo bash nitro-install.sh --yes
-# Ubuntu/Debian, Rocky/Alma/RHEL 8+, CentOS Stream 9+, Fedora.
+# Auto-detects Ubuntu, Debian, RHEL, Rocky, AlmaLinux, CentOS Stream, Fedora
+# and Amazon Linux 2023, then installs the required packages and console.
 set -Eeuo pipefail
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR=/opt/nitro
@@ -45,29 +46,71 @@ OS_RELEASE=/etc/os-release
 if ((DRY_RUN)) && [[ -n "${NITRO_TEST_OS_RELEASE:-}" ]]; then OS_RELEASE="$NITRO_TEST_OS_RELEASE";fi
 [[ -r "$OS_RELEASE" ]] || { echo 'Missing /etc/os-release.' >&2;exit 1; }
 . "$OS_RELEASE"
+# Distro and package manager detection.
+DISTRO_ID="$(printf '%s' "${ID:-}" | tr '[:upper:]' '[:lower:]')"
+DISTRO_LIKE=" $(printf '%s' "${ID_LIKE:-}" | tr '[:upper:]' '[:lower:]') "
 major="${VERSION_ID%%.*}"
-case "${ID:-}" in
- ubuntu|debian) FAMILY=debian; [[ "$major" =~ ^[0-9]+$ ]] || exit 1;
-  if [[ "$ID" == ubuntu && "$major" -lt 22 || "$ID" == debian && "$major" -lt 12 ]]; then echo "Use Ubuntu 22.04+ or Debian 12+." >&2;exit 1;fi
-  PACKAGES=(python3 python3-venv python3-yaml ca-certificates curl tar iproute2 iptables ipset auditd tzdata);;
- rocky|almalinux|rhel) FAMILY=rhel; [[ "$major" =~ ^[0-9]+$ && "$major" -ge 8 ]] || { echo 'RHEL family 8+ required.' >&2; exit 1; }; PACKAGES=(ca-certificates curl tar iproute iptables ipset audit tzdata);;
- centos) FAMILY=rhel; [[ "${NAME:-}" == *Stream* && "$major" =~ ^[0-9]+$ && "$major" -ge 9 ]] || { echo 'Use CentOS Stream 9+. CentOS Linux is end of life.' >&2; exit 1; }; PACKAGES=(ca-certificates curl tar iproute iptables ipset audit tzdata);;
- fedora) FAMILY=rhel; PACKAGES=(ca-certificates curl tar iproute iptables ipset audit tzdata);;
- amzn) FAMILY=rhel; [[ "$major" == 2023 ]] || { echo "Use Amazon Linux 2023; Amazon Linux 2 is unsupported." >&2;exit 1; }; PACKAGES=(python3 python3-pip python3-pyyaml ca-certificates curl tar iproute iptables ipset audit tzdata);;
- *) echo "Unsupported distribution: ${PRETTY_NAME:-unknown}" >&2; exit 1;;
+FAMILY=''
+case "$DISTRO_ID" in
+ ubuntu)
+  FAMILY=debian; [[ "$major" =~ ^[0-9]+$ && "$major" -ge 22 ]] || { echo 'Use Ubuntu 22.04 or newer.' >&2;exit 1; };;
+ debian)
+  FAMILY=debian; [[ "$major" =~ ^[0-9]+$ && "$major" -ge 12 ]] || { echo 'Use Debian 12 or newer.' >&2;exit 1; };;
+ rocky|almalinux|rhel|redhat)
+  FAMILY=rhel; [[ "$major" =~ ^[0-9]+$ && "$major" -ge 8 ]] || { echo 'RHEL family 8 or newer is required.' >&2; exit 1; };;
+ centos)
+  FAMILY=rhel; [[ "${NAME:-}" == *Stream* && "$major" =~ ^[0-9]+$ && "$major" -ge 9 ]] || { echo 'Use CentOS Stream 9 or newer. CentOS Linux is end of life.' >&2; exit 1; };;
+ fedora)
+  FAMILY=rhel;;
+ amzn)
+  FAMILY=rhel; [[ "$major" == 2023 ]] || { echo 'Use Amazon Linux 2023; Amazon Linux 2 is unsupported.' >&2;exit 1; };;
+ *)
+  case "$DISTRO_LIKE" in
+   *" debian "*|*" ubuntu "*) FAMILY=debian;;
+   *" rhel "*|*" fedora "*|*" centos "*) FAMILY=rhel;;
+   *) echo "Unsupported distribution: ${PRETTY_NAME:-unknown}" >&2; exit 1;;
+  esac;;
 esac
+NEED_PM=0; ((DO_PACKAGES && !DRY_RUN)) && NEED_PM=1
+if [[ "$FAMILY" == debian ]]; then
+ PM=apt
+ if ((NEED_PM)) && ! command -v apt-get >/dev/null 2>&1; then echo 'apt-get was not found. Install apt or use a supported distribution.' >&2; exit 1; fi
+ MANDATORY=(ca-certificates curl tar python3)
+ OPTIONAL=(python3-yaml python3-venv python3-pip iproute2 iptables ipset auditd tzdata)
+else
+ if command -v dnf >/dev/null 2>&1; then PM=dnf
+ elif command -v yum >/dev/null 2>&1; then PM=yum
+ elif ((NEED_PM)); then echo 'dnf/yum was not found. Install the package manager or use a supported distribution.' >&2; exit 1
+ else PM=dnf; fi
+ MANDATORY=(ca-certificates curl tar)
+ OPTIONAL=(iproute iptables ipset audit tzdata)
+ if [[ "$DISTRO_ID" == amzn ]]; then
+  MANDATORY+=(python3 python3-pip); OPTIONAL+=(python3-pyyaml python3-yaml)
+ elif [[ "$major" == 8 && "$DISTRO_ID" != fedora ]]; then
+  MANDATORY+=(python3.11 python3.11-pip); OPTIONAL+=(python3.11-pyyaml python3-pyyaml)
+ else
+  MANDATORY+=(python3 python3-pip); OPTIONAL+=(python3-pyyaml python3-yaml)
+ fi
+fi
 [[ "$PORT" =~ ^[0-9]{1,5}$ && "$PORT" -ge 1 && "$PORT" -le 65535 ]] || { echo 'Invalid port.' >&2; exit 1; }
 [[ "$HOST" =~ ^[a-zA-Z0-9:.-]+$ ]] || { echo 'Invalid listener address.' >&2; exit 1; }
-PYTHON=''
-for candidate in python3 python3.12 python3.11 python3.10 python3.9; do
- if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; assert sys.version_info >= (3,9)' 2>/dev/null; then PYTHON="$(command -v "$candidate")"; break; fi
-done
-if [[ "$FAMILY" == rhel && "$ID" != amzn ]]; then
- if [[ "$major" == 8 ]]; then PACKAGES+=(python3.11 python3.11-pip);else PACKAGES+=(python3 python3-pip python3-pyyaml);fi
-fi
-printf 'Host: %s\nRuntime: %s\nPackages: %s\nFirewall: active manager only; explicit source required\n' "${PRETTY_NAME:-unknown}" "${PYTHON:-install Python >=3.9}" "${PACKAGES[*]}"
+find_python() {
+ for candidate in python3 python3.13 python3.12 python3.11 python3.10 python3.9; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; assert sys.version_info >= (3,9)' >/dev/null 2>&1; then
+   command -v "$candidate"; return 0
+  fi
+ done
+ return 1
+}
+PYTHON="$(find_python || true)"
+printf 'Host: %s\n' "${PRETTY_NAME:-unknown}"
+printf 'Detected: ID=%s version=%s family=%s package-manager=%s\n' "${DISTRO_ID:-unknown}" "${VERSION_ID:-unknown}" "$FAMILY" "$PM"
+printf 'Runtime: %s\n' "${PYTHON:-install Python >=3.9}"
+printf 'Required packages: %s\n' "${MANDATORY[*]}"
+printf 'Optional packages (best effort): %s\n' "${OPTIONAL[*]}"
+printf 'Firewall: active manager only; explicit source required\n'
 [[ "$SENSOR" == unchanged || "$SENSOR" == passive || "$SENSOR" == inline ]] || { echo 'Sensor must be unchanged, passive or inline.' >&2;exit 2; }
-if [[ "$SENSOR" != unchanged ]]; then PACKAGES+=(suricata);fi
+if [[ "$SENSOR" != unchanged ]]; then OPTIONAL+=(suricata);fi
 if (( ! DO_FIREWALL )) && [[ "$SENSOR" != unchanged ]]; then echo '--no-firewall requires --sensor unchanged; changing sensor modes can change existing hooks.' >&2;exit 2;fi
 if [[ "$SENSOR" == inline ]]; then
  IFS=, read -ra ports <<< "$INLINE_PORTS"
@@ -76,11 +119,10 @@ if [[ "$SENSOR" == inline ]]; then
   [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((10#$port >= 1 && 10#$port <= 65535 && 10#$port != 22 && 10#$port != PORT)) || { echo 'Invalid inline port: do not queue SSH or the Nitro console.' >&2;exit 2; }
  done
 fi
-printf 'Final package plan: %s\n' "${PACKAGES[*]}"
 printf 'Architecture: %s\nSensor: %s\n' "$(uname -m)" "$SENSOR"
 echo 'Integration discovery: nginx/apache, UFW/firewalld/iptables, auditd, Suricata and SELinux.'
 for tool in nginx apachectl apache2ctl httpd ufw firewall-cmd iptables auditctl suricata getenforce; do
- if command -v "$tool" >/dev/null;then printf '  %s: available\n' "$tool";fi
+ if command -v "$tool" >/dev/null 2>&1; then printf '  %s: available\n' "$tool"; fi
 done
 echo 'Existing service states and firewall manager are preserved.'
 ((DO_PACKAGES)) || echo 'Package installation disabled, including optional packages.'
@@ -89,27 +131,51 @@ echo 'Existing service states and firewall manager are preserved.'
 [[ $EUID -eq 0 ]] || { echo 'Run with sudo.' >&2; exit 1; }
 command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] || { echo 'A booted systemd Linux host is required. This container/session has no service manager.' >&2;exit 1; }
 if (( ! YES )); then read -r -p 'Type APPLY to install Nitro: ' answer </dev/tty; [[ "$answer" == APPLY ]] || exit 1; fi
+pkg_install() {
+ case "$PM" in
+  apt) DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@";;
+  dnf) dnf install -y --setopt=install_weak_deps=False "$@";;
+  yum) yum install -y "$@";;
+ esac
+}
 if ((DO_PACKAGES)); then
- if [[ "$FAMILY" == debian ]]; then
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update; apt-get install -y "${PACKAGES[@]}"
- elif command -v dnf >/dev/null; then dnf install -y "${PACKAGES[@]}" || { echo "Required package unavailable. RHEL needs registered repositories; Suricata needs an approved repository on this distro. Retry after enabling it." >&2;exit 1; };
- else yum install -y "${PACKAGES[@]}"; fi
-fi
-if [[ -z "$PYTHON" ]]; then
- for candidate in python3 python3.11; do
-  if command -v "$candidate" >/dev/null && "$candidate" -c 'import sys; assert sys.version_info >= (3,9)' 2>/dev/null; then PYTHON="$(command -v "$candidate")"; break; fi
+ echo 'Updating package metadata...'
+ case "$PM" in
+  apt) apt-get update -y;;
+  dnf) dnf makecache -y >/dev/null 2>&1 || true;;
+  yum) yum makecache -y >/dev/null 2>&1 || true;;
+ esac
+ echo "Installing required packages: ${MANDATORY[*]}"
+ pkg_install "${MANDATORY[@]}" || {
+  echo "Required package installation failed. Enable the OS repositories and retry. On RHEL/Rocky/Alma/CentOS register the host first; on Amazon Linux check network access." >&2
+  exit 1
+ }
+ for pkg in "${OPTIONAL[@]}"; do
+  if pkg_install "$pkg" >/dev/null 2>&1; then printf '  installed: %s\n' "$pkg"
+  else printf '  optional package skipped: %s\n' "$pkg"; fi
  done
 fi
+if [[ -z "$PYTHON" ]]; then PYTHON="$(find_python || true)";fi
 [[ -n "$PYTHON" ]] || { echo 'Install Python >=3.9, then run again. System Python is never replaced.' >&2; exit 1; }
 # Use an isolated runtime only when the chosen Python lacks YAML.
-if ! "$PYTHON" -c 'import yaml' 2>/dev/null; then
+RUNTIME_SITE=''
+if ! "$PYTHON" -c 'import yaml' >/dev/null 2>&1; then
  ((DO_PACKAGES)) || { echo 'PyYAML is missing for the chosen interpreter; --no-packages forbids installing it.' >&2;exit 1; }
- "$PYTHON" -m venv /opt/nitro-runtime
- /opt/nitro-runtime/bin/python -m pip install --disable-pip-version-check 'PyYAML==6.0.3'
- PYTHON=/opt/nitro-runtime/bin/python
+ echo 'PyYAML is missing; preparing an isolated runtime.'
+ rm -rf /opt/nitro-runtime
+ if "$PYTHON" -m venv /opt/nitro-runtime >/dev/null 2>&1 && /opt/nitro-runtime/bin/python -m pip install --disable-pip-version-check 'PyYAML>=6.0,<7'; then
+  PYTHON=/opt/nitro-runtime/bin/python
+ else
+  rm -rf /opt/nitro-runtime; mkdir -p /opt/nitro-runtime
+  if "$PYTHON" -m pip install --disable-pip-version-check --target /opt/nitro-runtime 'PyYAML>=6.0,<7'; then
+   RUNTIME_SITE=/opt/nitro-runtime
+  else
+   echo 'Could not install PyYAML. Install python3-pyyaml (or python3-yaml), then retry.' >&2; exit 1
+  fi
+ fi
 fi
-"$PYTHON" -c 'import sqlite3,ssl,yaml; from zoneinfo import ZoneInfo;ZoneInfo("Asia/Yangon")'
+RUNTIME_PATH="${RUNTIME_SITE:+:$RUNTIME_SITE}"
+PYTHONPATH="/opt/nitro$RUNTIME_PATH" "$PYTHON" -c 'import sqlite3,ssl,yaml; from zoneinfo import ZoneInfo;ZoneInfo("Asia/Yangon")' || { echo 'Python runtime check failed (sqlite3, ssl, yaml or tzdata missing).' >&2; exit 1; }
 "$PYTHON" - "$HOST" "$LAN_SOURCE" <<'PY'
 import ipaddress,sys
 ipaddress.ip_address(sys.argv[1])
@@ -162,7 +228,7 @@ trap rollback ERR
 install -d -m 755 "$APP_DIR"
 cp -a "$STAGE/." "$APP_DIR/"
 chmod -R go-w "$APP_DIR/nitro" "$APP_DIR/deploy"
-if command -v restorecon >/dev/null; then restorecon -RF "$APP_DIR" "$DATA_DIR"; fi
+if command -v restorecon >/dev/null 2>&1; then restorecon -RF "$APP_DIR" "$DATA_DIR"; fi
 if [[ ! -f "$SERVICE" ]]; then
  cat > "$SERVICE" <<EOF
 [Unit]
@@ -171,7 +237,7 @@ After=network.target
 [Service]
 Type=simple
 WorkingDirectory=/opt/nitro
-Environment=PYTHONPATH=/opt/nitro
+Environment=PYTHONPATH=/opt/nitro$RUNTIME_PATH
 Environment=NITRO_DB=/var/lib/nitro/nitro.db
 ExecStart=$PYTHON -m nitro web --host $HOST --port $PORT $TLS_ARGS
 Restart=on-failure
@@ -189,12 +255,12 @@ fi
 install -d -m 755 /usr/local/bin
 cat > /usr/local/bin/nitro <<EOF
 #!/bin/sh
-export PYTHONPATH=/opt/nitro
+export PYTHONPATH=/opt/nitro$RUNTIME_PATH
 exec $PYTHON -m nitro "\$@"
 EOF
 chmod 755 /usr/local/bin/nitro
 # First install gets a unique password, never a shared default.
-PYTHONPATH="$APP_DIR" "$PYTHON" - "$DATA_DIR" <<'PY'
+PYTHONPATH="$APP_DIR$RUNTIME_PATH" "$PYTHON" - "$DATA_DIR" <<'PY'
 import secrets,sys,os
 from pathlib import Path
 from nitro.webui.store import Store
@@ -241,7 +307,7 @@ printf 'Nitro is active. Existing TLS and service configuration preserved.\nBack
 if [[ "$SENSOR" != unchanged ]]; then
  SENSOR_ARGS=(); [[ "$SENSOR" != passive ]] || SENSOR_ARGS+=(--passive)
  (( ! REPLACE_VENDOR )) || SENSOR_ARGS+=(--replace-vendor)
- PYTHONPATH="$APP_DIR" "$PYTHON" "$APP_DIR/deploy/install-passive-sensor.py" --inline-ports "$INLINE_PORTS" "${SENSOR_ARGS[@]}"
+ PYTHONPATH="$APP_DIR$RUNTIME_PATH" "$PYTHON" "$APP_DIR/deploy/install-passive-sensor.py" --inline-ports "$INLINE_PORTS" "${SENSOR_ARGS[@]}"
 fi
 printf 'Console: %s://%s:%s/\n' "$([[ -n "$TLS_ARGS" ]] && echo https || echo http)" "$HOST" "$PORT"
 echo 'Local access: SSH forward this port, or configure an HTTPS reverse proxy.'

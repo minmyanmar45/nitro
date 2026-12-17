@@ -16,21 +16,23 @@ The installer requires root for application/service installation and a booted sy
 
 Core packages include Python, YAML, CA certificates, timezone data, audit tools, IP routing tools, iptables and ipset. No system Python symlink is replaced. On runtimes missing YAML, the installer creates `/opt/nitro-runtime` with a pinned PyYAML dependency. Packages are obtained through the configured OS repositories. A failed dependency installation stops with an error.
 
-## Release installation
+## One-click installation
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.1/nitro-install.sh | sudo bash -s -- --yes
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh | sudo bash -s -- --yes
 ```
 
 For an auditable local download:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fSLo nitro-install.sh https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.1/nitro-install.sh
+curl --proto '=https' --tlsv1.2 -fSLo nitro-install.sh https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh
 less nitro-install.sh
 sudo bash nitro-install.sh --yes
 ```
 
-`NITRO_VERSION` can select a version tag or full 40-character commit. `NITRO_SHA256` can pin the source archive digest against a digest you obtained independently. Printing a digest alone is not an independent signature. An invalid digest or unsafe archive paths/types prevents extraction. A cloned checkout uses its own source files.
+`NITRO_VERSION` selects `main` by default. Set it to a release tag or full 40-character commit to pin the source. `NITRO_SHA256` can pin the source archive digest against a digest you obtained independently. Printing a digest alone is not an independent signature. An invalid digest or unsafe archive paths/types prevents extraction. A cloned checkout uses its own source files.
+
+The installer reads `/etc/os-release` and supports Ubuntu 22.04+, Debian 12+, RHEL/Rocky/AlmaLinux 8+, CentOS Stream 9+, Fedora and Amazon Linux 2023, including derivatives through `ID_LIKE`. It selects `apt-get`, `dnf` or `yum`, installs required packages, installs optional packages one by one without failing the run, and verifies Python 3.9+, SQLite, TLS and timezone support. If PyYAML is missing, it builds an isolated runtime under `/opt/nitro-runtime`.
 
 `--dry-run` prints the plan without installing. `--no-packages` requires dependencies to be present. `--no-firewall` disallows sensor-mode changes as well as access-rule changes.
 

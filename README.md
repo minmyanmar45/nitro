@@ -2,15 +2,17 @@
 
 Nitro combines a Python security console, native timed IP bans, web application firewall policy and Suricata network inspection. It collects evidence, explains what was observed, and can apply administrator-controlled responses through UFW, iptables or firewalld. The interface is English and works on desktop, tablet and phone screens.
 
-## Install 0.8.1
+## One-click install
 
-On a supported, booted systemd host with `curl`, `tar` and `sha256sum`:
+Supported hosts: Ubuntu 22.04+, Debian 12+, RHEL/Rocky/AlmaLinux 8+, CentOS Stream 9+, Fedora and Amazon Linux 2023. The host must be booted with systemd and have `curl`, `tar` and `sha256sum`:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.1/nitro-install.sh | sudo bash -s -- --yes
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh | sudo bash -s -- --yes
 ```
 
-Preview the package and integration plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). The script downloads the versioned source archive over verified HTTPS. It installs core dependencies, detects the existing firewall/web server/sensor, backs up an existing installation, and starts Nitro. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
+The script downloads the source over verified HTTPS. It auto-detects the OS, version, package manager and existing firewall/web server/sensor. It then installs the needed packages (Python, PyYAML, audit, routing, firewall tools), backs up an existing installation, and starts Nitro. Missing optional packages are skipped without stopping the install. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
+
+Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.1` to install a release tag instead of `main`.
 
 New installations listen on **127.0.0.1:9090**, with response dry run enabled. Connect through an SSH forward, or use an HTTPS reverse proxy:
 
