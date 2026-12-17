@@ -248,6 +248,12 @@ class Store:
             f"INSERT OR IGNORE INTO events({cols}) VALUES({marks})",
             tuple(event.values()),
         )
+        if cur.rowcount > 0:
+            try:
+                from . import telegram
+                telegram.event_added(self, event)
+            except Exception:  # noqa: BLE001 - alerts must never break ingestion
+                pass
         return cur.rowcount > 0
 
     def write(self, sql: str, args: Any = ()) -> sqlite3.Cursor:

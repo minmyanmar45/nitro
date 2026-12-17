@@ -2735,6 +2735,30 @@ function viewSettings() {
           <p class="muted small">${f.ai ? 'A key is saved. ' : ''}Without a key the console uses the offline adviser.</p></div>
       </div>
     </div>
+    <div class="card"><h3>Telegram alerts</h3>
+      <p class="muted small">Send a clear alert to Telegram when Nitro blocks or bans a high or critical attack. Each alert shows date and time, source, destination, target, behavior, attack URL, attack log, MITRE ATT&CK method and evidence.</p>
+      <div class="grid two">
+        <div>
+          <label><input type="checkbox" id="set-telegram-on" ${f.telegram_enabled ? 'checked' : ''}> Send automatic alerts</label>
+          <label>Bot token <input id="set-telegram-token" type="password" placeholder="${esc(f.telegram_token ? 'Saved. Leave empty to keep it.' : 'Bot token from @BotFather')}"></label>
+          <label>Telegram chat IDs (one per line or comma separated)<textarea id="set-telegram-chats" rows="3" placeholder="-1001234567890&#10;@yourgroup">${esc(f.telegram_chat_ids || '')}</textarea></label>
+          <label>Minimum severity
+            <select id="set-telegram-severity">
+              <option value="high" ${f.telegram_min_severity !== 'critical' ? 'selected' : ''}>High and critical</option>
+              <option value="critical" ${f.telegram_min_severity === 'critical' ? 'selected' : ''}>Critical only</option>
+            </select></label>
+          <button class="btn primary" data-action="save-telegram">Save Telegram settings</button>
+          ${f.telegram_token ? '<button class="btn" data-action="clear-telegram">Remove saved token</button>' : ''}
+          <button class="btn" data-action="test-telegram">Send test message</button>
+          <span class="muted small" data-busy="telegram" hidden>Saving…</span>
+        </div>
+        <div>
+          <p class="muted small">Create a bot with @BotFather, then add the bot to each group. Use a group chat ID (starts with -100...) or a public @channel name. Alerts are plain text and include attack evidence, so send them only to private trusted chats.</p>
+          ${f.telegram_last_error ? `<p class="error small">Last Telegram error: ${esc(f.telegram_last_error)}</p>` : ''}
+          ${f.telegram_last_ok ? `<p class="muted small">Last message sent: ${esc(when(Number(f.telegram_last_ok)))}</p>` : ''}
+        </div>
+      </div>
+    </div>
     <div class="card"><h3>Your password</h3>
       <div class="grid two">
         <div><label>Current password <input id="cp-current" type="password"></label>
@@ -2795,6 +2819,7 @@ async function postSettings(body, done, redraw) {
    all-empty body posts nothing. There is no blur save on these fields:
    a half-typed key must not be stored. */
 const extraSaved = { vt: null, ai: null };
+let telegramSaved = null;
 /* The card redraws only after the reply, so the buttons look unchanged
    while the request runs. Show 'Saving…' in the card until then. */
 function setKeyBusy(kind, on) {
@@ -2950,6 +2975,25 @@ document.addEventListener('click', async (ev) => {
       { vt_api_key: '', vt_api_key_clear: true }, 'VirusTotal');
     else if (action === 'clear-ai') await clearKey('ai',
       { ai_api_key: '', ai_api_key_clear: true }, 'AI');
+    else if (action === 'save-telegram') await enqueueSave(async () => {
+      const tgBody = {
+        telegram_enabled: !!($('#set-telegram-on') || {}).checked,
+        telegram_min_severity: ($('#set-telegram-severity') || {}).value || 'high',
+        telegram_chat_ids: (($('#set-telegram-chats') || {}).value || '').trim(),
+        telegram_bot_token: (($('#set-telegram-token') || {}).value || '').trim() };
+      if (JSON.stringify(tgBody) === JSON.stringify(telegramSaved)) return;
+      setKeyBusy('telegram', true);
+      if (await postSettings(tgBody, 'Telegram settings saved.')) telegramSaved = tgBody;
+      setKeyBusy('telegram', false);
+    });
+    else if (action === 'clear-telegram') await clearKey('telegram',
+      { telegram_bot_token: '', telegram_bot_token_clear: true }, 'Telegram bot');
+    else if (action === 'test-telegram') {
+      toast('Sending test message…');
+      const data = await api('/api/telegram/test', { method: 'POST', body: {} });
+      toast(data.message || 'Test message sent.');
+      if (state.tab === 'settings') await refresh();
+    }
     else if (action === 'change-pass') {
       const current = $('#cp-current').value;
       const next = $('#cp-new').value;

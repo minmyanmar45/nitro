@@ -25,7 +25,7 @@ from .. import __version__, ai, nginx as nginx_mod
 from ..config import load_config
 from . import osactivity
 from . import network_settings
-from . import advisor, agent, auth, control, events, firewall, firewall_rules, honeypot, intel, mitre, patch, scanner, useraudit, monitor, cloudflare, webservers
+from . import advisor, agent, auth, control, events, firewall, firewall_rules, honeypot, intel, mitre, patch, scanner, useraudit, monitor, cloudflare, webservers, telegram
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
@@ -143,6 +143,12 @@ def flags(store: Store) -> Dict[str, Any]:
         "ai": ai.is_available(ai_config(store)),
         "demo": store.get_bool("demo_mode", False),
         "agent_mode": agent.mode(store),
+        "telegram_enabled": telegram.enabled(store),
+        "telegram_token": bool(telegram.token(store)),
+        "telegram_chat_ids": "\n".join(telegram.chat_ids(store)),
+        "telegram_min_severity": telegram.min_severity(store),
+        "telegram_last_error": store.setting("telegram_last_error", ""),
+        "telegram_last_ok": store.setting("telegram_last_ok", ""),
     }
 
 
@@ -1985,10 +1991,42 @@ def api_settings(handler: Handler) -> None:
         for key in ("ai_base_url", "ai_model"):
             if key in data:
                 store.set_setting(key, str(data[key]))
+        if "telegram_enabled" in data:
+            store.set_setting("telegram_enabled", "1" if data["telegram_enabled"] else "0")
+        if "telegram_chat_ids" in data:
+            try:
+                chats = telegram.parse_chats(data.get("telegram_chat_ids"))
+            except ValueError as exc:
+                return handler.send_json({"error": str(exc)}, 400)
+            store.set_setting("telegram_chat_ids", "\n".join(chats))
+        if "telegram_min_severity" in data:
+            value = str(data.get("telegram_min_severity") or "").strip().lower()
+            if value in telegram.MIN_ALLOWED:
+                store.set_setting("telegram_min_severity", value)
+        if "telegram_bot_token" in data:
+            value = str(data.get("telegram_bot_token") or "").strip()
+            if value:
+                store.set_setting("telegram_bot_token", value)
+            elif data.get("telegram_bot_token_clear"):
+                store.set_setting("telegram_bot_token", "")
         store.audit(user["username"], "settings.update",
-                    ",".join(k for k in data if not k.endswith("key")))
+                    ",".join(k for k in data if not k.endswith("key")
+                             and "token" not in k))
         clear_posture_cache()
         return handler.send_json({"ok": True, "flags": flags(store)})
+
+
+def api_telegram_test(handler: Handler) -> None:
+    user = handler.require(admin=True)
+    if not user:
+        return
+    if not handler.check_csrf(user):
+        return
+    with handler.store as store:
+        result = telegram.send_test(store)
+        store.audit(user["username"], "telegram.test",
+                    f"sent={result.get('sent', 0)}/{result.get('total', 0)}")
+    return handler.send_json(result, 200 if result.get("ok") else 400)
 
 
 def api_user_create(handler: Handler) -> None:
@@ -2465,6 +2503,7 @@ POST_ROUTES: Dict[str, Callable[[Handler], None]] = {
     "/api/agent/settings": api_agent_settings,
     "/api/allowlist": api_allowlist_save,
     "/api/settings": api_settings,
+    "/api/telegram/test": api_telegram_test,
     "/api/activity/control": api_activity_control,
     "/api/firewall/network": api_network_update,
     "/api/firewall/rules/add": api_firewall_rules_add,
