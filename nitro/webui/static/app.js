@@ -2690,7 +2690,10 @@ function viewSettings() {
   const f = state.flags;
   const vt = f.vt ? 'Saved. Leave empty to keep it.' : 'Paste your VirusTotal API key.';
   $('#view').innerHTML = `
-    <section class="card protocol-card" aria-labelledby="quic-title"><div class="section-heading"><div><h3 id="quic-title">${glyph('firewall')} QUIC / HTTP/3</h3><p class="muted small">Control incoming UDP traffic on port 443 of this server.</p></div><span class="chip" id="quic-state">Not checked</span></div><p>HTTP/3 uses QUIC over UDP. Blocking UDP/443 prevents direct HTTP/3 connections on the standard HTTPS port. Normal HTTPS over TCP/443 and SSH continue to use their existing rules.</p><div class="protocol-controls"><label>Incoming UDP/443<select id="quic-value" disabled><option value="block">Block · disable direct HTTP/3</option><option value="allow">Remove Nitro block</option></select></label><button class="btn primary" id="quic-save" type="button" disabled>Apply to VPS</button><button class="btn" id="quic-refresh" type="button">Refresh status</button></div><div id="quic-families" class="protocol-families"></div><p id="quic-result" class="muted small" role="status" aria-live="polite">Checking IPv4 and IPv6 rules…</p><p class="muted small">Scope: this VPS only. Cloudflare settings, forwarded traffic and outgoing UDP are unchanged. UDP/443 services other than HTTP/3 are also affected. Removing this rule does not override other firewall blocks or enable an HTTP/3 server.</p><p class="muted small">The saved policy is restored when Nitro starts and checked every 10 seconds. A firewall reload can briefly remove the rule until the next check; Nitro must be running. Global dry run previews changes and pauses restoration.</p></section>
+    <section class="http3-settings" aria-labelledby="http3-title"><div class="section-heading"><div><h2 id="http3-title">QUIC / HTTP/3</h2><p class="muted small">Two separate protocol controls. Off disables HTTP/3 negotiation; normal TCP-based HTTPS keeps its existing settings.</p></div></div><div class="grid two http3-controls">
+    <section class="card protocol-card"><div class="section-heading"><h3>${glyph('firewall')} Origin HTTP/3</h3><span class="chip" id="quic-state">Checking…</span></div><p>Direct visitors → this nginx origin.</p><p class="muted small">Control the HTTP/3 protocol in the web server. This does not create a UDP/443 firewall block or change Cloudflare.</p><div class="protocol-controls"><label>HTTP/3<select id="quic-value" disabled><option value="off">Off · disable HTTP/3</option><option value="on">On · enable HTTP/3</option></select></label><button class="btn primary" id="quic-save" type="button" disabled>Apply</button><button class="btn" id="quic-refresh" type="button">Refresh</button></div><p id="quic-result" class="muted small" role="status" aria-live="polite">Checking nginx protocol support and configuration…</p><p class="muted small">On requires a compatible nginx HTTP/3 module and existing TLS/QUIC listeners. Site-owned overrides and advertisements need explicit review. Changing the protocol does not automatically install or upgrade nginx.</p></section>
+    <section class="card protocol-card"><div class="section-heading"><h3>${glyph('cloud')} Cloudflare HTTP/3</h3><span class="chip" id="cf-http3-state">Checking…</span></div><p>Visitors → Cloudflare edge.</p><p class="muted small">Use Cloudflare’s actual HTTP/3 zone setting. This applies to the connected zone’s proxied websites; origin connections have a separate control.</p><div class="protocol-controls"><label>HTTP/3<select id="cf-http3-value" disabled><option value="off">Off · disable HTTP/3</option><option value="on">On · enable HTTP/3</option></select></label><button class="btn primary" id="cf-http3-save" type="button" disabled>Apply</button><button class="btn" id="cf-http3-refresh" type="button">Refresh</button></div><p id="cf-http3-result" class="muted small" role="status" aria-live="polite">Reading Cloudflare’s setting…</p><p class="muted small">Requires Zone Settings Read/Edit token permissions and edge control enabled. <a href="#cloudflare">Manage Cloudflare connection</a></p></section>
+    </div><p class="muted small">Global dry run previews changes. Status is read from nginx or Cloudflare; unknown or unsupported states are never displayed as enabled. Existing connections may take time to drain.</p></section>
     <div class="card"><h3>Live monitoring sources</h3>
       <p class="muted small">Default system logs are discovered automatically. Add custom firewall or WAF logs, one absolute path per line inside /var/log.</p>
       <label>Additional log paths<textarea id="set-monitor-paths" rows="3" placeholder="/var/log/nginx/site-error.log">${esc(f.monitor_log_paths || '')}</textarea></label>
@@ -2794,36 +2797,41 @@ function viewSettings() {
       </div>
     </div>`;
   $('#view').insertAdjacentHTML('afterbegin','<section class="card"><h3>Permanent allowlist</h3><p>Manage trusted IPs across NitroBan, NitroWAF, UFW/iptables/firewalld and Suricata. Add one address or comma-separated entries and inspect each layer’s status.</p><a class="btn primary" href="#allowlist">Open allowlist</a></section>');
-  $('#quic-refresh').onclick=()=>loadQuicSettings();
-  $('#quic-save').onclick=async()=>{
-    const blocked=$('#quic-value').value==='block';
-    if(!confirm(blocked?'Block inbound UDP/443 on this VPS for IPv4 and enabled IPv6? TCP HTTPS and SSH are unchanged.':'Remove only Nitro’s UDP/443 block? Other firewall policies remain in effect.'))return;
-    const epoch=routeEpoch;$('#quic-save').disabled=true;$('#quic-refresh').disabled=true;$('#quic-value').disabled=true;
-    $('#quic-result').textContent='Applying and verifying firewall rules…';
-    try{const data=await api('/api/settings/quic',{method:'POST',body:{blocked}});if(epoch===routeEpoch)paintQuicSettings(data);}
-    catch(error){if(epoch===routeEpoch){$('#quic-state').textContent='Not verified';$('#quic-result').textContent=error.message+' Refresh status before retrying.';}}
-    finally{if(epoch===routeEpoch&&$('#quic-refresh'))$('#quic-refresh').disabled=false;}
-  };
-  if(state.user?.admin)loadQuicSettings();
-  else{$('#quic-result').textContent='An administrator account is required to inspect or change firewall policy.';$('#quic-refresh').disabled=true;}
-
+  for(const provider of ['origin','cloudflare']){
+    const prefix=provider==='origin'?'quic':'cf-http3';
+    $('#'+prefix+'-refresh').onclick=()=>loadHttp3Settings(provider);
+    $('#'+prefix+'-save').onclick=()=>saveHttp3Settings(provider);
+    if(state.user?.admin)loadHttp3Settings(provider);
+    else{$('#'+prefix+'-result').textContent='Administrator access is required.';$('#'+prefix+'-refresh').disabled=true;}
+  }
 }
 
-function paintQuicSettings(data){
- const select=$('#quic-value'),button=$('#quic-save');if(!select)return;
- select.disabled=!data.available;button.disabled=!data.available;
- select.value=(!data.configured||data.desired_blocked)?'block':'allow';
- const mismatch=(data.families||[]).some(r=>(data.desired_blocked?!r.blocked:r.present)||r.error);
- $('#quic-state').textContent=!data.available?'Unavailable':data.blocked?'UDP/443 blocked':mismatch?'Check rule status':'No Nitro block';
- $('#quic-families').innerHTML=(data.families||[]).map(r=>`<span class="chip">${esc(r.family)} · ${r.error?'Unavailable':r.blocked?'Block verified first':r.present?'Rule not first · needs repair':'No Nitro block'}</span>`).join('');
- $('#quic-result').textContent=data.note||((data.available?'Native rule check completed. ':'')+(data.errors||[]).join(' ')+(data.last_error?' Last restoration error: '+data.last_error:'')+(data.dry_run?' Dry run: no changes will be applied.':'')+(mismatch?' Saved policy differs from native rules. Refresh or apply to reconcile.':''));
+function paintHttp3Settings(provider,data){
+ const prefix=provider==='origin'?'quic':'cf-http3';const select=$('#'+prefix+'-value');if(!select)return;
+ const origin=provider==='origin';const available=origin?data.available:data.connected;
+ const editable=origin?data.available&&(data.can_disable||data.can_enable):data.connected&&data.editable&&data.control_enabled;
+ select.disabled=!editable;$('#'+prefix+'-save').disabled=!editable;
+ select.querySelector('[value="on"]').disabled=origin&&!data.can_enable;
+ select.querySelector('[value="off"]').disabled=origin&&!data.can_disable;
+ if(data.value)select.value=data.value;else select.value='off';
+ $('#'+prefix+'-state').textContent=!available?(origin?'Unavailable':'Not connected'):data.value==='on'?'HTTP/3 on':data.value==='off'?'HTTP/3 off':'Needs review';
+ const explanation=origin?(data.reason||'')+' '+(data.issues||[]).join(' '):!data.connected?'Connect your Cloudflare zone first.':`${data.zone_name||'Connected zone'} · ${!data.control_enabled?'Enable edge control to edit.':!data.editable?'Provider setting is read-only.':'Provider setting verified.'}`;
+ $('#'+prefix+'-result').textContent=(data.note?data.note+' ':'')+explanation+(data.dry_run?' Dry run: changes will be previews.':'');
 }
-async function loadQuicSettings(){
- const refresh=$('#quic-refresh');if(!refresh)return;const epoch=routeEpoch;refresh.disabled=true;
- $('#quic-save').disabled=true;$('#quic-value').disabled=true;$('#quic-state').textContent='Checking…';
- try{const data=await api('/api/settings/quic');if(epoch===routeEpoch)paintQuicSettings(data);}
- catch(error){if(error.name!=='AbortError'&&epoch===routeEpoch){$('#quic-state').textContent='Unavailable';$('#quic-result').textContent=error.message;}}
- finally{if(epoch===routeEpoch&&$('#quic-refresh'))$('#quic-refresh').disabled=false;}
+async function loadHttp3Settings(provider){
+ const prefix=provider==='origin'?'quic':'cf-http3';const refresh=$('#'+prefix+'-refresh');if(!refresh)return;
+ const epoch=routeEpoch;refresh.disabled=true;$('#'+prefix+'-save').disabled=true;$('#'+prefix+'-value').disabled=true;$('#'+prefix+'-state').textContent='Checking…';
+ try{const data=await api(provider==='origin'?'/api/settings/http3':'/api/cloudflare/http3');if(epoch===routeEpoch)paintHttp3Settings(provider,data);}
+ catch(error){if(error.name!=='AbortError'&&epoch===routeEpoch){$('#'+prefix+'-state').textContent='Unavailable';$('#'+prefix+'-result').textContent=error.message+(provider==='cloudflare'?' Check Zone Settings Read/Edit token permissions.':'');}}
+ finally{if(epoch===routeEpoch&&$('#'+prefix+'-refresh'))$('#'+prefix+'-refresh').disabled=false;}
+}
+async function saveHttp3Settings(provider){
+ const prefix=provider==='origin'?'quic':'cf-http3',value=$('#'+prefix+'-value').value;
+ if(!confirm(`Set ${provider==='origin'?'origin':'the connected Cloudflare zone’s'} HTTP/3 to ${value}? ${provider==='origin'?'This controls direct origin connections.':'This affects all proxied sites in the zone.'} Global dry run is respected.`))return;
+ const epoch=routeEpoch;$('#'+prefix+'-save').disabled=true;$('#'+prefix+'-refresh').disabled=true;$('#'+prefix+'-value').disabled=true;$('#'+prefix+'-result').textContent='Applying protocol setting and verifying…';
+ try{const data=await api(provider==='origin'?'/api/settings/http3':'/api/cloudflare/action',{method:'POST',body:provider==='origin'?{value}:{action:'http3',value}});if(epoch===routeEpoch)paintHttp3Settings(provider,data);}
+ catch(error){if(epoch===routeEpoch){$('#'+prefix+'-state').textContent='Not verified';$('#'+prefix+'-result').textContent=error.message+' Refresh status before retrying.';}}
+ finally{if(epoch===routeEpoch&&$('#'+prefix+'-refresh'))$('#'+prefix+'-refresh').disabled=false;}
 }
 
 /* One save path for /api/settings and /api/agent/settings. Between

@@ -1,5 +1,5 @@
 """Zone-scoped Cloudflare integration. Tokens never leave server-side storage.
-Only Nitro's single owned WAF rule can be changed; existing customer rules are preserved.
+Controls Nitro's owned WAF rule and explicit HTTP/3 zone setting; other rules are preserved.
 """
 from __future__ import annotations
 import hashlib
@@ -79,6 +79,45 @@ def settings(store: Store) -> Dict[str,Any]:
             'dry_run':store.get_bool('dry_run',False), 'sync_seconds':60,
             'realip_installed':Path('/etc/nginx/conf.d/nitro-cloudflare-realip.conf').is_file()}
 
+
+
+def http3_status(store: Store) -> Dict[str, Any]:
+    if not store.get_bool('cf_enabled', False) or not token(store):
+        return {'ok': True, 'connected': False, 'value': None, 'editable': False,
+                'zone_name': store.setting('cf_zone_name', ''), 'checked_at': None}
+    with _LOCK:
+        result = request(store, '/zones/' + zone_id(store) + '/settings/http3').get('result')
+        if not isinstance(result, dict) or result.get('id') != 'http3' or result.get('value') not in ('on', 'off'):
+            raise CloudflareError('No valid HTTP/3 state was returned by Cloudflare. Refresh before making changes.')
+        return {'ok': True, 'connected': True, 'value': result['value'],
+                'editable': result.get('editable') is True,
+                'control_enabled': store.get_bool('cf_control_enabled', False),
+                'dry_run': store.get_bool('dry_run', True),
+                'zone_name': store.setting('cf_zone_name', ''), 'checked_at': time.time()}
+
+
+def change_http3(store: Store, value, actor: str) -> Dict[str, Any]:
+    if value not in ('on', 'off'): raise CloudflareError('HTTP/3 must be on or off.')
+    with _LOCK:
+        current = http3_status(store)
+        if not current['connected']: raise CloudflareError('Connect your Cloudflare zone first.')
+        if not current['control_enabled']: raise CloudflareError('Enable edge control in Cloudflare connection settings first.')
+        if current['value'] == value:
+            return {**current, 'applied': False, 'note': 'Cloudflare HTTP/3 is already ' + value + '.'}
+        if not current['editable']: raise CloudflareError('HTTP/3 is read-only for this zone. Check Zone Settings Read/Edit permissions and plan availability.')
+        if store.get_bool('dry_run', True):
+            store.audit(actor, 'http3.cloudflare.preview', 'target=' + value)
+            return {**current, 'applied': False, 'requested_value': value,
+                    'note': 'Dry run: Cloudflare HTTP/3 was not changed.'}
+        store.audit(actor, 'http3.cloudflare.request', 'target=' + value)
+        try:
+            request(store, '/zones/' + zone_id(store) + '/settings/http3', 'PATCH', {'value': value})
+            verified = http3_status(store)
+        except CloudflareError:
+            raise CloudflareError('HTTP/3 update was not verified. Refresh before retrying. Check Zone Settings Read/Edit permissions and network access.') from None
+        if verified['value'] != value: raise CloudflareError('Cloudflare has not confirmed the requested HTTP/3 state. Refresh before retrying.')
+        store.audit(actor, 'http3.cloudflare.verified', 'value=' + value)
+        return {**verified, 'applied': True, 'note': 'Cloudflare HTTP/3 is ' + value + '; confirmed by reading the provider setting again.'}
 
 def connect(store: Store, data: Dict[str,Any], actor: str) -> Dict[str,Any]:
     with _LOCK:

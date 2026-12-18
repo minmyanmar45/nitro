@@ -12,7 +12,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanm
 
 The script downloads the source over verified HTTPS. It auto-detects the OS, version, package manager and existing firewall/web server/sensor. It then installs the needed packages (Python, PyYAML, audit, routing, firewall tools), backs up an existing installation, and starts Nitro. Missing optional packages are skipped without stopping the install. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
 
-Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.2` to install a release tag instead of `main`.
+Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.3` to install a release tag instead of `main`.
 
 New installations listen on **127.0.0.1:9090**, with response dry run enabled. Connect through an SSH forward, or use an HTTPS reverse proxy:
 
@@ -50,11 +50,13 @@ NitroWAF is **not an independent replacement for the ModSecurity runtime**. Nitr
 
 The default timed ban is **129600 minutes (90 days)**. Administrators can change it. Global dry run, response mode, permanent allowlist and native firewall results govern automatic action; changing a label does not establish that protection is active.
 
-## VPS QUIC / HTTP/3 control
+## QUIC / HTTP/3
 
-In **Settings → QUIC / HTTP/3 · VPS**, choose **Block** to insert Nitro-owned inbound UDP/443 drop rules for IPv4 and the enabled IPv6 stack. **Remove Nitro block** removes only these exact rules. TCP/443, SSH, forwarded traffic, outgoing UDP and Cloudflare zone settings are unchanged. This also affects other services on UDP/443; it is a port policy, not application-level QUIC detection.
+**Settings → QUIC / HTTP/3** contains independent origin and Cloudflare controls. The origin control changes nginx HTTP/3 negotiation through a validated managed include and graceful reload. It does not create UDP/443 packet-drop rules. On requires a compatible HTTP/3 module and preconfigured TLS/QUIC listeners; unsupported builds accurately report HTTP/3 unavailable/off. Site-owned HTTP/3 overrides and Alt-Svc advertisements require explicit review rather than automatic rewriting. The control does not upgrade nginx, install a new connector or select a virtual host for you.
 
-No protocol policy is enabled by installation alone. Global dry run previews changes. The saved choice is reconciled when Nitro starts and every ten seconds while it runs; a firewall reload can briefly remove the hook until reconciliation. Status checks rule presence and INPUT ordering. The kernel needs iptables/ip6tables compatibility commands and netfilter access. Earlier packet-processing hooks or external network firewalls are outside this control. Removing the Nitro block does not enable a web server or override another firewall block.
+The Cloudflare control reads and edits the connected zone's real `http3` setting, then reads it back to verify the result. It requires Zone Settings Read/Edit token permissions and enabled edge control. This affects visitor-to-Cloudflare connections for the proxied zone; it does not control direct origin connections. A change in one control does not change the other. Dry run previews both operations. Existing HTTP/3 connections may drain rather than close immediately.
+
+The older UDP/443 blanket-block API is retired (HTTP 410 for authenticated writes). Applying an origin protocol setting removes only Nitro's exact legacy UDP/443 rule after the protocol configuration is verified. Independent firewall policies are preserved. Legacy rules are not silently removed until the protocol migration succeeds.
 
 ## Development
 

@@ -99,6 +99,9 @@ class QuicApiTests(unittest.TestCase):
                 for method in ['GET','POST']:
                     c.request(method,'/api/settings/quic',body='{}' if method=='POST' else None)
                     r=c.getresponse();r.read();self.assertEqual(r.status,401)
+                for path,method in [('/api/settings/http3','GET'),('/api/settings/http3','POST'),('/api/cloudflare/http3','GET')]:
+                    c.request(method,path,body='{}' if method=='POST' else None)
+                    r=c.getresponse();r.read();self.assertEqual(r.status,401)
                 c.request('POST','/api/login',body=json.dumps({'username':auth.DEFAULT_ADMIN,'password':'Unshared-test-password!1'}),headers={'Content-Type':'application/json'})
                 r=c.getresponse();cookie=r.getheader('Set-Cookie').split(';')[0];r.read();self.assertEqual(r.status,200)
                 with patch.object(quic,'status',return_value={'ok':True,'blocked':False}),patch.object(quic,'change') as change:
@@ -107,8 +110,13 @@ class QuicApiTests(unittest.TestCase):
                     change.assert_not_called()
                 c.request('GET','/api/me',headers={'Cookie':cookie});r=c.getresponse();csrf=json.loads(r.read())['csrf']
                 with patch.object(quic,'change',return_value={'ok':True,'applied':True}) as change:
-                    c.request('POST','/api/settings/quic',body='{"blocked":true}',headers={'Cookie':cookie,'Content-Type':'application/json','X-CSRF-Token':csrf});r=c.getresponse();r.read();self.assertEqual(r.status,200)
-                    self.assertEqual(change.call_args.args[1:],(True,auth.DEFAULT_ADMIN))
+                    c.request('POST','/api/settings/quic',body='{"blocked":true}',headers={'Cookie':cookie,'Content-Type':'application/json','X-CSRF-Token':csrf});r=c.getresponse();r.read();self.assertEqual(r.status,410)
+                    change.assert_not_called()
+                with patch('nitro.webui.http3.change',return_value={'ok':True,'value':'off'}) as origin, patch('nitro.webui.cloudflare.change_http3',return_value={'ok':True,'value':'off'}) as edge:
+                    for path,body in [('/api/settings/http3',{'value':'off'}),('/api/cloudflare/action',{'action':'http3','value':'off'})]:
+                        c.request('POST',path,body=json.dumps(body),headers={'Cookie':cookie,'Content-Type':'application/json'});r=c.getresponse();r.read();self.assertEqual(r.status,403)
+                        c.request('POST',path,body=json.dumps(body),headers={'Cookie':cookie,'Content-Type':'application/json','X-CSRF-Token':csrf});r=c.getresponse();r.read();self.assertEqual(r.status,200)
+                    self.assertEqual(origin.call_args.args[1:],('off',auth.DEFAULT_ADMIN));self.assertEqual(edge.call_args.args[1:],('off',auth.DEFAULT_ADMIN))
                 with Store(db) as s:s.db.execute('UPDATE users SET is_admin=0');s.db.commit()
                 c.request('GET','/api/settings/quic',headers={'Cookie':cookie});r=c.getresponse();r.read();self.assertEqual(r.status,403)
             finally:c.close();httpd.shutdown();httpd.server_close();thread.join()

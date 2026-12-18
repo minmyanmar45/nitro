@@ -34,7 +34,7 @@ if [[ -n "$SCRIPT" && -f "$SCRIPT" ]]; then
   exec bash "$SOURCE/deploy/install-console.sh" "$@"
  fi
 fi
-[[ "$NITRO_VERSION" == main || "$NITRO_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$NITRO_VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Use main, a release tag (v0.8.2) or a full commit ID.' >&2;exit 2; }
+[[ "$NITRO_VERSION" == main || "$NITRO_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$NITRO_VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Use main, a release tag (v0.8.3) or a full commit ID.' >&2;exit 2; }
 for tool in curl tar sha256sum; do command -v "$tool" >/dev/null || { echo "Install $tool first, then retry." >&2;exit 1; };done
 TEMP_DIR="$(mktemp -d)";trap 'rm -rf "$TEMP_DIR"' EXIT
 URL="https://codeload.github.com/minmyanmar45/nitro/tar.gz/$NITRO_VERSION"

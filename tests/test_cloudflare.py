@@ -191,3 +191,44 @@ class TlsConcurrencyTests(unittest.TestCase):
                 client.close()
             finally:
                 stalled.close();httpd.shutdown();httpd.server_close();thread.join()
+
+class CloudflareHttp3Tests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.store=Store(Path(self.tmp.name)/'db')
+        for key in ['cf_enabled','cf_control_enabled']:self.store.set_setting(key,'1')
+        self.store.set_setting('cf_zone_id',ZONE);self.store.set_setting('dry_run','0')
+        cf.token_path(self.store).write_text('test-private-token')
+    def tearDown(self):self.store.close();self.tmp.cleanup()
+    def response(self,value='on',editable=True):return {'result':{'id':'http3','value':value,'editable':editable}}
+    def test_remote_patch_is_scoped_and_verified(self):
+        with mock.patch.object(cf,'request',side_effect=[self.response(),self.response('off'),self.response('off')]) as request:
+            result=cf.change_http3(self.store,'off','admin')
+        self.assertEqual(result['value'],'off');self.assertTrue(result['applied'])
+        self.assertEqual(request.call_args_list[1].args[1:],('/zones/'+ZONE+'/settings/http3','PATCH',{'value':'off'}))
+        self.assertNotIn('test-private-token',json.dumps(result))
+    def test_dry_run_and_noop_never_patch(self):
+        self.store.set_setting('dry_run','1')
+        with mock.patch.object(cf,'request',return_value=self.response()) as request:
+            self.assertFalse(cf.change_http3(self.store,'off','admin')['applied']);self.assertEqual(request.call_count,1)
+        with mock.patch.object(cf,'request',return_value=self.response()) as request:
+            self.assertFalse(cf.change_http3(self.store,'on','admin')['applied']);self.assertEqual(request.call_count,1)
+    def test_disabled_control_and_readonly_prevent_mutations(self):
+        self.store.set_setting('cf_control_enabled','0')
+        with mock.patch.object(cf,'request',return_value=self.response()) as request:
+            with self.assertRaises(cf.CloudflareError):cf.change_http3(self.store,'off','admin')
+            self.assertEqual(request.call_count,1)
+        self.store.set_setting('cf_control_enabled','1')
+        with mock.patch.object(cf,'request',return_value=self.response(editable=False)) as request:
+            with self.assertRaises(cf.CloudflareError):cf.change_http3(self.store,'off','admin')
+            self.assertEqual(request.call_count,1)
+    def test_invalid_and_disconnected_do_not_send_requests(self):
+        with mock.patch.object(cf,'request') as request:
+            for value in [None,True,1,'wrong']:
+                with self.assertRaises(cf.CloudflareError):cf.change_http3(self.store,value,'admin')
+            self.store.set_setting('cf_enabled','0');self.assertFalse(cf.http3_status(self.store)['connected']);request.assert_not_called()
+    def test_unverified_provider_state_never_returns_success(self):
+        for final in [self.response(),cf.CloudflareError('denied')]:
+            with mock.patch.object(cf,'request',side_effect=[self.response(),self.response('off'),final]):
+                with self.assertRaises(cf.CloudflareError):cf.change_http3(self.store,'off','admin')
+        with mock.patch.object(cf,'request',return_value={'result':{'id':'http3','value':None}}):
+            with self.assertRaises(cf.CloudflareError):cf.http3_status(self.store)

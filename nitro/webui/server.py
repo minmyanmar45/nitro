@@ -519,6 +519,14 @@ def api_cloudflare(handler: Handler) -> None:
         return handler.send_json({"settings":cloudflare.settings(store), "events":[dict(row) for row in rows]})
 
 
+
+def api_cloudflare_http3(handler: Handler) -> None:
+    if not handler.require(admin=True): return
+    try:
+        with handler.store as store: result = cloudflare.http3_status(store)
+        return handler.send_json(result)
+    except cloudflare.CloudflareError as exc: return handler.send_json({'error': str(exc)}, 400)
+
 def api_cloudflare_action(handler: Handler) -> None:
     user = handler.require(admin=True)
     if not user or not handler.check_csrf(user):
@@ -553,6 +561,8 @@ def api_cloudflare_action(handler: Handler) -> None:
                 if action=="unblock" and result.get("ok") and not result.get("dry_run"):
                     from . import coordination
                     result["agent_hold_until"]=coordination.hold(store,str(data.get("ip", "")).strip(),user["username"])
+            elif action == "http3":
+                result=cloudflare.change_http3(store,data.get("value"),user["username"])
             elif action == "realip":
                 result=cloudflare.install_realip(store,user["username"])
             else:
@@ -1960,11 +1970,24 @@ def api_quic_status(handler: Handler) -> None:
 def api_quic_change(handler: Handler) -> None:
     user = handler.require(admin=True)
     if not user or not handler.check_csrf(user): return
-    from . import quic
+    return handler.send_json({'error': 'The legacy UDP/443 packet-block control is retired. Use the HTTP/3 origin protocol control.'}, 410)
+
+
+def api_origin_http3(handler: Handler) -> None:
+    if not handler.require(admin=True): return
+    from . import http3
+    with handler.store as store: return handler.send_json(http3.status(store))
+
+
+def api_origin_http3_change(handler: Handler) -> None:
+    user = handler.require(admin=True)
+    if not user or not handler.check_csrf(user): return
+    from . import http3
     try:
-        with handler.store as store: result = quic.change(store, handler.body_json().get('blocked'), user['username'])
+        with handler.store as store: result = http3.change(store, handler.body_json().get('value'), user['username'])
         return handler.send_json(result)
     except ValueError as exc: return handler.send_json({'error': str(exc)}, 400)
+
 
 def api_settings(handler: Handler) -> None:
     user = handler.require(admin=True)
@@ -2465,7 +2488,9 @@ GET_ROUTES: Dict[str, Callable[[Handler], None]] = {
     "/api/monitor": api_monitor,
     "/api/web-logs": api_web_logs,
     "/api/cloudflare": api_cloudflare,
+    "/api/cloudflare/http3": api_cloudflare_http3,
     "/api/settings/quic": api_quic_status,
+    "/api/settings/http3": api_origin_http3,
     "/api/bans": api_bans,
     "/api/feeds": api_feeds,
     "/api/feeds/guard": api_feed_guard,
@@ -2558,6 +2583,7 @@ POST_ROUTES: Dict[str, Callable[[Handler], None]] = {
     "/api/allowlist": api_allowlist_save,
     "/api/settings": api_settings,
     "/api/settings/quic": api_quic_change,
+    "/api/settings/http3": api_origin_http3_change,
     "/api/telegram/test": api_telegram_test,
     "/api/wazuh/test": api_wazuh_test,
     "/api/activity/control": api_activity_control,
