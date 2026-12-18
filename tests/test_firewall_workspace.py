@@ -62,6 +62,21 @@ class WorkspaceTests(unittest.TestCase):
         result=ws.lookup(self.store,self.packet(in_iface='ens4'));self.assertEqual(result['possible_ids'],[])
         with self.assertRaises(ValueError):ws.lookup(self.store,self.packet(src_ip='192.0.2.0/24'))
         with self.assertRaises(ValueError):ws.lookup(self.store,self.packet(dst_port=99999))
+    def test_toggle_clears_apply_marker_and_edit_retains_latest_state(self):
+        rid=self.add();self.store.db.execute('UPDATE firewall_filter_rules SET applied=1');self.store.db.commit()
+        rules.toggle_filter_rule(self.store,rid,False,'admin');ws.edit(self.store,'rule',rid,{'comment':'updated'},'admin')
+        row=ws._row(self.store,'rule',rid);self.assertFalse(row['enabled']);self.assertFalse(row['applied'])
+        nid=rules.add_nat_rule(self.store,{'nat_type':'redirect','protocol':'tcp','dst_port':'8081','to_port':'8080'},'admin')['id']
+        self.store.db.execute('UPDATE firewall_nat_rules SET applied=1');self.store.db.commit()
+        rules.toggle_nat_rule(self.store,nid,False,'admin');self.assertFalse(ws._row(self.store,'nat',nid)['applied'])
+
+    def test_incompatible_matches_are_rejected_before_saving(self):
+        invalid=[{'chain':'input','out_iface':'eth0'},{'chain':'output','in_iface':'eth0'},
+                 {'protocol':'icmp','dst_port':'443'},{'protocol':'tcp','icmp_type':'echo-request'},{'time_days':','},{'time_days':'mondaygarbage'},{'rate_limit':'0/minute'}]
+        for data in invalid:
+            self.assertFalse(rules.add_filter_rule(self.store,data,'admin')['ok'],data)
+        self.assertEqual(rules.list_filter_rules(self.store),[])
+
     def test_lookup_limit_never_claims_default_for_unchecked_rules(self):
         rows=[{'id':i,'enabled':1,'chain':'input','protocol':'udp','action':'drop'} for i in range(1001)]
         with patch.object(rules,'list_filter_rules',return_value=rows):
@@ -99,3 +114,15 @@ class WorkspaceApiTests(unittest.TestCase):
                 with Store(db) as store:store.db.execute('UPDATE users SET is_admin=0');store.db.commit()
                 self.assertEqual(call('GET','/api/firewall/workspace',headers=headers)[0],403)
             finally:client.close();service.shutdown();service.server_close();thread.join()
+
+class RateIsolationTests(unittest.TestCase):
+    def test_logging_and_independent_rules_never_share_rate_buckets(self):
+        first={'id':1,'chain':'input','protocol':'tcp','dst_port':'443','rate_limit':'10/minute'}
+        second={**first,'id':2,'dst_port':'22','rate_limit':'30/minute'}
+        def name(row,logging=False):
+            args=rules._match_args(row,logging=logging)
+            return args[args.index('--hashlimit-name')+1]
+        names={name(first),name(first,True),name(second)}
+        self.assertEqual(len(names),3);self.assertTrue(all(len(value)<16 for value in names))
+        self.assertEqual(name(first),name(dict(first)))
+        self.assertNotEqual(name(first),name({**first,'rate_limit':'20/minute'}))

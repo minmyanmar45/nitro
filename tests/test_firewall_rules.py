@@ -88,7 +88,7 @@ class FirewallFieldsAndPersistenceTests(unittest.TestCase):
 
     def test_new_fields_accepted_and_listed(self):
         r = firewall_rules.add_filter_rule(self.db, {
-            "action": "deny", "dst_port": "80",
+            "chain": "forward", "action": "deny", "dst_port": "80",
             "in_iface": "eth0", "out_iface": "eth1", "zone": "public",
             "rate_limit": "10/minute", "log": True}, "admin")
         self.assertTrue(r["ok"])
@@ -120,46 +120,29 @@ class FirewallFieldsAndPersistenceTests(unittest.TestCase):
         self.assertIn("hashlimit", joined)
         self.assertIn("LOG", joined)
 
-    def test_persist_rules_success(self):
-        with patch("nitro.webui.firewall_rules.os.makedirs"), \
-             patch("nitro.webui.firewall_rules.shutil.which", return_value="/sbin/iptables-save"), \
-             patch("nitro.webui.firewall_rules.subprocess.run", return_value=None) as run, \
-             patch("builtins.open", mock_open()):
-            res = firewall_rules.persist_rules(self.db)
-        self.assertTrue(res["ok"])
-        self.assertEqual(res["saved"], ["/etc/iptables/rules.v4", "/var/lib/nitro/firewall.rules"])
-        self.assertEqual(res["errors"], [])
-        self.assertEqual(run.call_count, 2)
+    def test_persist_rules_success_uses_one_complete_snapshot(self):
+        from types import SimpleNamespace
+        paths=(Path(self.tmp.name)/'system/rules.v4',Path(self.tmp.name)/'nitro/firewall.rules')
+        content='*filter\n:INPUT ACCEPT [0:0]\nCOMMIT\n'
+        with patch.object(firewall_rules,'PERSIST_PATHS',paths),patch.object(firewall_rules.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=content,stderr='')) as run,patch.object(firewall_rules.Path,'is_file',return_value=False):
+            result=firewall_rules.persist_rules(self.db)
+        self.assertTrue(result['ok']);self.assertFalse(result['boot_restore']);self.assertEqual(run.call_count,1)
+        for path in paths:self.assertEqual(path.read_text(),content)
 
-    def test_persist_rules_failure_reported(self):
-        import subprocess as sp
-        with patch("nitro.webui.firewall_rules.os.makedirs"), \
-             patch("nitro.webui.firewall_rules.shutil.which", return_value="/sbin/iptables-save"), \
-             patch("nitro.webui.firewall_rules.subprocess.run", side_effect=sp.CalledProcessError(1, "iptables-save", stderr="boom")), \
-             patch("builtins.open", mock_open()):
-            res = firewall_rules.persist_rules(self.db)
-        self.assertFalse(res["ok"])
-        self.assertTrue(res["errors"])
-        self.assertIn("boom", " ".join(res["errors"]))
+    def test_failed_or_empty_save_preserves_prior_snapshots(self):
+        from types import SimpleNamespace
+        paths=(Path(self.tmp.name)/'rules.v4',Path(self.tmp.name)/'firewall.rules')
+        for path in paths:path.write_text('known good prior rules')
+        for proc in [SimpleNamespace(returncode=1,stdout='partial',stderr='boom'),SimpleNamespace(returncode=0,stdout='',stderr='')]:
+            with patch.object(firewall_rules,'PERSIST_PATHS',paths),patch.object(firewall_rules.subprocess,'run',return_value=proc):result=firewall_rules.persist_rules(self.db)
+            self.assertFalse(result['ok']);self.assertTrue(result['error']);self.assertFalse(result['saved'])
+            for path in paths:self.assertEqual(path.read_text(),'known good prior rules')
 
-    def test_persist_rules_closes_appended_handle(self):
-        handles = []
-
-        def fake_open(path, mode="r", *a, **k):
-            m = MagicMock()
-            m.__enter__.return_value = m
-            m.__exit__.return_value = False
-            handles.append(m)
-            return m
-
-        with patch("nitro.webui.firewall_rules.os.makedirs"), \
-             patch("nitro.webui.firewall_rules.shutil.which", return_value="/sbin/iptables-save"), \
-             patch("nitro.webui.firewall_rules.subprocess.run", return_value=None), \
-             patch("builtins.open", side_effect=fake_open):
-            firewall_rules.persist_rules(self.db)
-        self.assertTrue(handles)
-        for h in handles:
-            h.__exit__.assert_called()
+    def test_atomic_replace_failure_preserves_destination_and_cleans_temp(self):
+        path=Path(self.tmp.name)/'rules.v4';path.write_text('prior')
+        with patch.object(firewall_rules.os,'replace',side_effect=OSError('disk failed')):
+            with self.assertRaises(OSError):firewall_rules._atomic_snapshot(path,'new snapshot')
+        self.assertEqual(path.read_text(),'prior');self.assertEqual(list(path.parent.glob('.rules.v4-*')),[])
 
 
 if __name__ == "__main__":

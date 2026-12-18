@@ -12,7 +12,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanm
 
 The script downloads the source over verified HTTPS. It auto-detects the OS, version, package manager and existing firewall/web server/sensor. It then installs the needed packages (Python, PyYAML, audit, routing, firewall tools), backs up an existing installation, and starts Nitro. Missing optional packages are skipped without stopping the install. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
 
-Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.4` to install a release tag instead of `main`.
+Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.5` to install a release tag instead of `main`.
 
 New installations listen on **127.0.0.1:9090**, with response dry run enabled. Connect through an SSH forward, or use an HTTPS reverse proxy:
 

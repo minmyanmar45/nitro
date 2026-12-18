@@ -389,7 +389,9 @@ class Handler(BaseHTTPRequestHandler):
         if raw:
             try:
                 data = json.loads(raw.decode("utf-8"))
-                self._request_json = data if isinstance(data, dict) else {}
+                if not isinstance(data, dict):
+                    return self.send_json({"error": "A JSON object is required."}, 400)
+                self._request_json = data
             except (json.JSONDecodeError, UnicodeDecodeError):
                 return self.send_json({"error": "Invalid JSON request body."}, 400)
         path = urlparse(self.path).path
@@ -430,7 +432,10 @@ def api_summary(handler: Handler) -> None:
     if not user:
         return
     query = handler.query()
-    hours = max(1, min(24 * 30, int(query.get("hours", "24") or 24)))
+    try:
+        hours = max(1, min(24 * 30, int(query.get("hours", "24") or 24)))
+    except (ValueError, TypeError):
+        return handler.send_json({"error": "Hours must be an integer."}, 400)
     with handler.store as store:
         since = time.time() - hours * 3600
         state = cached_posture(store)
@@ -993,7 +998,10 @@ def api_countries(handler: Handler) -> None:
     user = handler.require()
     if not user:
         return
-    hours = max(1, min(720, int(handler.query().get("hours", "24") or 24)))
+    try:
+        hours = max(1, min(720, int(handler.query().get("hours", "24") or 24)))
+    except (ValueError, TypeError):
+        return handler.send_json({"error": "Hours must be an integer."}, 400)
     from . import countryview
     try:
         with handler.store as store:
@@ -1034,7 +1042,10 @@ def api_export(handler: Handler) -> None:
     if not user:
         return
     q = handler.query()
-    hours = max(1, min(720, int(q.get("hours", "24") or 24)))
+    try:
+        hours = max(1, min(720, int(q.get("hours", "24") or 24)))
+    except (ValueError, TypeError):
+        return handler.send_json({"error": "Hours must be an integer."}, 400)
     fmt = q.get("format", "json")
     with handler.store as store:
         rows = store.query_events(since=time.time() - hours * 3600, limit=5000)

@@ -1,14 +1,14 @@
 # Firewall policies and objects
 
-Nitro 0.8.4 provides a FortiGate-inspired Policy & Objects workflow over its existing Linux IPv4 policy compiler. It does not implement FortiOS, VPN, SD-WAN, application identification or TLS inspection.
+Nitro 0.8.5 provides a FortiGate-inspired Policy & Objects workflow over its existing Linux IPv4 policy compiler. It does not implement FortiOS, VPN, SD-WAN, application identification or TLS inspection.
 
 ## Safe workflow
 
 1. Open Firewall. Select an example or fill the network/NAT form. **Use example only fills fields**, using documentation addresses; replace these and select real interfaces.
 2. Save a draft. Edit policies in place, clone an OFF copy, or move rules up/down within their direction. NAT has a separate ordered sequence.
-3. Review draft checks and Preview commands. Apply explicitly only after checking management access and native firewall compatibility. Persist explicitly when required by your deployment.
+3. Review draft checks and Preview commands. Apply explicitly only after checking management access and native firewall compatibility. Use Save rule snapshot to capture the current kernel rules. The result states whether the netfilter-persistent IPv4 boot plugin and enabled service were verified; a snapshot alone is not proof of reboot restoration.
 
-Refresh reads configuration. Save/update, enable/disable, delete and reorder affect saved drafts until Apply. The last-applied marker is historical, not proof of current enforcement. Existing sessions can remain accepted by connection tracking.
+The Preview / Apply shortcut beside each draft form jumps to the activation controls. In Dry run mode, live Apply remains disabled and the page explains why. Refresh reads configuration. Save/update, enable/disable, delete and reorder affect saved drafts until Apply. The last-applied marker is historical, not proof of current enforcement. Existing sessions can remain accepted by connection tracking.
 
 ## Objects
 
@@ -28,7 +28,7 @@ Rules run in saved order within incoming, forward or outgoing chains. Allow retu
 
 ## Advanced match details
 
-Schedule times use UTC (Myanmar time minus 06:30). Connection limits and MAC/ICMP filters need packet context. The rate matcher counts **packets**, not HTTP requests; the current compiler matches **under** the configured rate for both allow and deny actions. It is not an HTTP request-rate WAF or an automatic over-limit ban. Review preview commands and following/default rules. SYN-cookie protection is host-wide and clearing a checkbox does not automatically reverse a previously enabled sysctl.
+Schedule times use UTC (Myanmar time minus 06:30). Connection limits and MAC/ICMP filters need packet context. The rate matcher counts **packets**, not HTTP requests; the current compiler matches **under** the configured rate for both allow and deny actions. Logging and enforcement use separate per-policy rate buckets. It is not an HTTP request-rate WAF or an automatic over-limit ban. Review preview commands and following/default rules. SYN-cookie protection is host-wide and clearing a checkbox does not automatically reverse a previously enabled sysctl.
 
 ## Draft lookup and checks
 

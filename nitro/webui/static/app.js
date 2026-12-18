@@ -114,6 +114,7 @@ function toggleSidebar() {
 }
 
 /* ---------- auth screens ---------- */
+const LOGIN_FORM_HTML = $('#login-form').innerHTML;
 function showLogin(forceChange) {
   cancelPageReads();readCache.clear();clearInterval(state.timer);
   clearTimeout(state.vulnScanTimer);
@@ -147,6 +148,7 @@ function showLogin(forceChange) {
     };
     return;
   }
+  form.innerHTML = LOGIN_FORM_HTML;
   $('#login').classList.remove('hidden');
   $('#login-form').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -247,7 +249,7 @@ async function refresh(redraw = true) {
 }
 
 function setTab(tab) {
-  cancelPageReads();clearTimeout(state.controlRetry);clearTimeout(state.vulnScanTimer);
+  cancelPageReads();clearTimeout(state.controlRetry);clearTimeout(state.vulnScanTimer);clearTimeout(state.networkChangeTimer);
   state.busy=false;state.overviewLoading=false;
   const allowed = ['overview', 'cloudflare', 'monitor', 'attacks', 'countries', 'blacklists', 'custom', 'firewall', 'allowlist', 'vuln',
     'host', 'control', 'assistant', 'agent', 'users', 'audit', 'activity', 'settings'];
@@ -286,7 +288,7 @@ function render() {
 /* Plain-language guidance is kept outside the live data container. */
 const PAGE_GUIDES={
   custom:{name:'Custom IP control',purpose:'Block a specific IP, identify its enforcement layers and inspect the reason and log evidence.',steps:['Enter an exact public IP and a reason to create a Nitro block.','Search the inventory and open Details to inspect each layer and its evidence.','Remove only the intended layer rule. Use Previous/Next for 50 entries per page.'],meaning:'Historical WAF denials are not permanent IP bans. Other layers and shared network policies can still block an IP after one rule is removed. Missing attack evidence is not invented.',next:'monitor',nextLabel:'Open Live defense'},
- firewall:{name:'Server firewall',purpose:'Control network traffic to and from this server using rules and port forwarding.',steps:['Check the status to see which firewall engine is running.','Add rules to allow or block traffic by IP, port or protocol.','Preview changes first, then apply them live when ready.','Save rules so they survive a server restart.'],meaning:'Rules affect real network connections. A blocked rule stops traffic. Port forwarding sends traffic to another computer. Preview mode does not change anything. Only administrators can manage the firewall.',next:'host',nextLabel:'Review server health'},
+ firewall:{name:'Server firewall',purpose:'Control network traffic to and from this server using rules and port forwarding.',steps:['Check the status to see which firewall engine is running.','Add rules to allow or block traffic by IP, port or protocol.','Preview changes first, then apply them live when ready.','Save a kernel rule snapshot and check the reported boot-restore status.'],meaning:'Rules affect real network connections. A blocked rule stops traffic. Port forwarding sends traffic to another computer. Preview mode does not change anything. Only administrators can manage the firewall.',next:'host',nextLabel:'Review server health'},
  overview:{name:'Overview',purpose:'See what Nitro has observed and which items need your attention.',steps:['Choose a time range at the top.','Read the activity counts and open suspicious records.','Use Live defense to see what was blocked.'],meaning:'Events are log records, not necessarily separate attacks. A blocked record describes a past action; current rules can be different.',next:'monitor',nextLabel:'Open Live defense'},
  monitor:{name:'Live defense',purpose:'Watch security activity and read the evidence behind each response.',steps:['Pick a security layer or search for an IP address.','Use Date, Month or Year and select Apply to review history.','Open Evidence to read what happened and why.'],meaning:'Detect means something was noticed. Block means a denial was recorded. Challenge means an extra visitor check. Evidence stays open until you close it.',next:'custom',nextLabel:'Inspect a visitor IP'},
  attacks:{name:'Attack records',purpose:'Review suspicious requests and understand the original evidence.',steps:['Choose a date period and optional filters.','Open Evidence for a record that needs attention.','Inspect the IP before deciding to block it.'],meaning:'An attack indicator is a warning sign. It does not by itself prove that an attacker gained access.',next:'custom',nextLabel:'Inspect current IP rules'},
@@ -1457,16 +1459,17 @@ async function customDetails(ip){
 
 /* ---------- firewall (VM) ---------- */
 async function viewFirewall(){
+ const epoch=routeEpoch,current=()=>epoch===routeEpoch&&state.tab==='firewall';
  if(!state.user?.admin){$('#view').innerHTML='<div class="card">Only administrators can manage the server firewall. Ask an administrator for access.</div>';return;}
  $('#view').innerHTML=`
-  <section class="card firewall-card"><div class="section-heading"><h2>Firewall status and policy</h2></div>
+  <section class="card firewall-card" id="fw-activation"><div class="section-heading"><h2>Firewall status and policy</h2></div>
    <p class="muted small">This firewall controls network traffic to and from this server. Changes here affect real connections. Draft rules are checked in order. Existing host firewall blocks remain authoritative; allow forwarded services in the native firewall too.</p>
    <p id="fw-status" class="muted">Loading…</p>
    <div class="fw-toolbar"><button class="btn" id="fw-refresh">Refresh</button>
      <button class="btn primary" id="fw-apply-dry">Preview changes</button>
      <button class="btn danger" id="fw-apply-live" ${state.flags.dry_run?'disabled title="Turn off preview mode in Settings before applying."':''}>Apply changes now</button>
-     <button class="btn" id="fw-persist">Save for restart</button></div>
-   <p id="fw-apply-status" class="small" role="status"></p>
+     <button class="btn" id="fw-persist">Save rule snapshot</button></div>
+   <p class="muted small" id="fw-mode-note">${state.flags.dry_run?'Live apply is disabled in Dry run mode. Change the mode in Settings when you are ready.':'Apply changes now activates all enabled network and NAT drafts. Saving a draft alone does not change traffic.'}</p><p id="fw-apply-status" class="small" role="status"></p>
    <details class="card"><summary>Default policy and protection</summary>
     <div class="fw-form-grid">
      <label class="small">Default incoming <select id="fw-pol-in"><option value="drop">Drop</option><option value="reject">Reject</option><option value="accept">Accept</option></select></label>
@@ -1526,7 +1529,7 @@ async function viewFirewall(){
      <label class="small"><input type="checkbox" id="fw-log"> Write to log</label>
      <label class="small"><input type="checkbox" id="fw-synflood"> SYN flood</label>
      <label class="small">Note <input id="fw-comment" placeholder="optional note"></label>
-     <button class="btn primary" type="submit">Save network draft</button>
+     <button class="btn primary" type="submit">Save network draft</button><button class="btn" type="button" data-fw-jump="fw-activation">Preview / Apply saved drafts ↑</button>
    </form>
    <div class="table-wrap"><table><thead><tr><th>Dir</th><th>#</th><th>Action</th><th>Proto</th><th>From</th><th>To</th><th>Ports</th><th>Extra</th><th>On</th><th></th></tr></thead><tbody id="fw-rules"></tbody></table></div>
   </section>
@@ -1540,7 +1543,7 @@ async function viewFirewall(){
      <label class="small">Translation IP <input id="fw-nat-toip" placeholder="target IP"></label>
      <label class="small">Translation port <input id="fw-nat-toport" placeholder="target port"></label>
      <label class="small">Note <input id="fw-nat-comment" placeholder="optional note"></label>
-     <button class="btn primary" type="submit">Save NAT draft</button>
+     <button class="btn primary" type="submit">Save NAT draft</button><button class="btn" type="button" data-fw-jump="fw-activation">Preview / Apply saved drafts ↑</button>
    </form>
    <div class="table-wrap"><table><thead><tr><th>Type</th><th>Protocol</th><th>Source → destination</th><th>Ports (source → destination)</th><th>Send to</th><th>Note</th><th>On</th><th></th></tr></thead><tbody id="fw-nat"></tbody></table></div>
   </section>`;
@@ -1557,8 +1560,8 @@ async function viewFirewall(){
    $('#fw-nat-toport').required=type==='redirect';
  };
  $('#fw-nat-type').onchange=updateNatFields;updateNatFields();
- await setupNetworkSettings();
- await loadFirewall();
+ await setupNetworkSettings();if(!current())return;
+ await loadFirewall();if(!current())return;
  const updateDirection=()=>{
    const direction=$('#fw-chain').value;
    $('#fw-in').disabled=direction==='output';$('#fw-out').disabled=direction==='input';
@@ -1571,28 +1574,30 @@ async function viewFirewall(){
  $('#fw-rule-form').onsubmit=async ev=>{
    ev.preventDefault();
    const body={chain:$('#fw-chain').value,action:$('#fw-action').value,protocol:$('#fw-proto').value,service:$('#fw-service').value,src_ip:$('#fw-src').value.trim(),dst_ip:$('#fw-dst').value.trim(),src_port:$('#fw-sport').value.trim(),dst_port:$('#fw-dport').value.trim(),in_iface:$('#fw-in').value.trim(),out_iface:$('#fw-out').value.trim(),mac_src:$('#fw-mac').value.trim(),icmp_type:$('#fw-icmp').value,conn_limit:$('#fw-connlimit').value.trim(),rate_limit:$('#fw-rate').value.trim(),time_days:$('#fw-days').value.trim(),time_start:$('#fw-tstart').value.trim(),time_end:$('#fw-tend').value.trim(),log:$('#fw-log').checked,syn_flood:$('#fw-synflood').checked,comment:$('#fw-comment').value.trim()};
-   try{const r=await fwSave('rule',body);if(!r.ok)throw new Error(r.error||'Failed');toast('Network draft saved. Preview and apply to activate.');fwCancel('rule');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
+   try{const r=await fwSave('rule',body);if(!current())return;if(!r.ok)throw new Error(r.error||'Failed');toast('Network draft saved. Preview and apply to activate.');fwCancel('rule');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
  };
  $('#fw-nat-form').onsubmit=async ev=>{
    ev.preventDefault();
    const body={nat_type:$('#fw-nat-type').value,protocol:$('#fw-nat-proto').value,in_iface:$('#fw-nat-in').value.trim(),out_iface:$('#fw-nat-out').value.trim(),src_ip:$('#fw-nat-src').value.trim(),src_port:$('#fw-nat-sport').value.trim(),dst_ip:$('#fw-nat-dst').value.trim(),dst_port:$('#fw-nat-dport').value.trim(),to_ip:$('#fw-nat-toip').value.trim(),to_port:$('#fw-nat-toport').value.trim(),comment:$('#fw-nat-comment').value.trim()};
-   try{const r=await fwSave('nat',body);if(!r.ok)throw new Error(r.error||'Failed');toast('NAT draft saved. Preview and apply to activate.');fwCancel('nat');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
+   try{const r=await fwSave('nat',body);if(!current())return;if(!r.ok)throw new Error(r.error||'Failed');toast('NAT draft saved. Preview and apply to activate.');fwCancel('nat');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
  };
- $('#fw-apply-dry').onclick=async()=>{try{const r=await api('/api/firewall/apply',{method:'POST',body:{dry:true}});$('#fw-apply-status').textContent='Preview: '+r.filter_count+' network, '+r.nat_count+' forwarding rules. '+(r.error||'');openModal('<h2>Firewall change preview</h2><p>Review these commands before applying. No firewall rules were changed.</p><p>'+esc((r.notes||[]).join(' '))+'</p><pre>'+esc((r.commands||[]).join('\n'))+'</pre>');toast(r.ok?'Preview complete.':'Preview needs attention.',!r.ok);}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
- $('#fw-apply-live').onclick=async()=>{if(!confirm('Apply all rules to the server firewall now?'))return;try{const r=await api('/api/firewall/apply',{method:'POST',body:{dry:false}});$('#fw-apply-status').textContent=(r.applied?'Applied. ':'')+'Network: '+r.filter_count+' Forwarding: '+r.nat_count+' '+(r.error||'');toast(r.applied?'Rules applied.':'Apply failed: '+(r.error||'Unknown error'),!r.applied);await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
- $('#fw-persist').onclick=async()=>{try{const r=await api('/api/firewall/persist',{method:'POST',body:{}});toast(r.ok?'Rules saved for restart.':'Save failed.');}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
- $('#fw-hostile-update').onclick=async()=>{try{const r=await api('/api/firewall/hostile-update',{method:'POST',body:{}});toast(r.ok?('Hostile list updated: '+r.ranges+' ranges.'):('Update failed: '+(r.error||'')));await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
+ $('#fw-apply-dry').onclick=async()=>{try{const r=await api('/api/firewall/apply',{method:'POST',body:{dry:true}});if(!current())return;$('#fw-apply-status').textContent='Preview: '+r.filter_count+' network, '+r.nat_count+' forwarding rules. '+(r.error||'');openModal('<h2>Firewall change preview</h2><p>Review these commands before applying. No firewall rules were changed.</p><p>'+esc((r.notes||[]).join(' '))+'</p><pre>'+esc((r.commands||[]).join('\n'))+'</pre>');toast(r.ok?'Preview complete.':'Preview needs attention.',!r.ok);}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
+ $('#fw-apply-live').onclick=async()=>{if(!confirm('Apply all rules to the server firewall now?'))return;try{const r=await api('/api/firewall/apply',{method:'POST',body:{dry:false}});if(!current())return;$('#fw-apply-status').textContent=(r.applied?'Applied. ':'')+'Network: '+r.filter_count+' Forwarding: '+r.nat_count+' '+(r.error||'');toast(r.applied?'Rules applied.':'Apply failed: '+(r.error||'Unknown error'),!r.applied);await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
+ $('#fw-persist').onclick=async()=>{try{const r=await api('/api/firewall/persist',{method:'POST',body:{}});if(!current())return;$('#fw-apply-status').textContent=r.note||'Kernel rule snapshot saved.';toast(r.note||'Kernel rule snapshot saved.');}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
+ $('#fw-hostile-update').onclick=async()=>{try{const r=await api('/api/firewall/hostile-update',{method:'POST',body:{}});if(!current())return;toast(r.ok?('Hostile list updated: '+r.ranges+' ranges.'):('Update failed: '+(r.error||'')));await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
  $('#fw-pol-in').onchange=$('#fw-pol-fwd').onchange=$('#fw-pol-out').onchange=$('#fw-conntrack').onchange=$('#fw-syncookies').onchange=$('#fw-hostile').onchange=async()=>{
    try{await api('/api/firewall/policy',{method:'POST',body:{default_input:$('#fw-pol-in').value,default_forward:$('#fw-pol-fwd').value,default_output:$('#fw-pol-out').value,conntrack_invalid:$('#fw-conntrack').checked,syncookies:$('#fw-syncookies').checked,hostile_networks:$('#fw-hostile').checked}});toast('Policy saved.');}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
  };
  await setupFirewallWorkspace();
 }
 async function setupNetworkSettings(){
+ const epoch=routeEpoch,isCurrent=()=>epoch===routeEpoch&&state.tab==='firewall';
  let profile=null,previewSignature='',busy=false,loadSequence=0;
  const form=$('#network-settings-form');
  const fields=['ip','prefix','gateway','additional'];
  const payload=()=>({interface:$('#net-interface').value,revision:profile?.revision||'',mode:$('#net-mode').value,ip:$('#net-ip').value.trim(),prefix:$('#net-prefix').value,additional:$('#net-additional').value.trim(),gateway:$('#net-gateway').value.trim(),dns1:$('#net-dns1').value.trim(),dns2:$('#net-dns2').value.trim(),dns_extra:$('#net-dns-extra').value.trim(),mtu:$('#net-mtu').value,ignore_auto_dns:$('#net-ignore-dns').checked});
  const controls=()=>{
+  if(!isCurrent())return;
   const dhcp=$('#net-mode').value==='dhcp';
   for(const name of fields)$('#net-'+name).disabled=dhcp||!profile||busy;
   for(const name of ['mode','dns1','dns2','dns-extra','mtu','ignore-dns'])$('#net-'+name).disabled=!profile||busy;
@@ -1608,7 +1613,7 @@ async function setupNetworkSettings(){
   $('#net-profile-status').textContent='Reading current network profile…';
   try{
    const result=await api('/api/firewall/network?interface='+encodeURIComponent(name));
-   if(sequence!==loadSequence||state.tab!=='firewall')return;
+   if(sequence!==loadSequence||!isCurrent())return;
    profile=result.profile;const first=profile.addresses[0]||'';
    $('#net-mode').value=profile.mode;$('#net-ip').value=first.split('/')[0]||'';$('#net-prefix').value=first.split('/')[1]||'';
    $('#net-additional').value=profile.addresses.slice(1).join(', ');$('#net-gateway').value=profile.gateway||'';
@@ -1616,13 +1621,13 @@ async function setupNetworkSettings(){
    $('#net-mtu').value=Number(profile.mtu)||'';$('#net-ignore-dns').checked=profile.ignore_auto_dns;
    $('#net-profile-status').textContent=profile.backend+' · '+profile.interface+' · '+profile.ipv6_note+(state.flags.dry_run?' Preview mode is on; live network updates are disabled.':'');
    controls();
-  }catch(error){if(sequence===loadSequence){$('#net-profile-status').textContent=error.message;controls();}}
+  }catch(error){if(sequence===loadSequence&&isCurrent()&&error.name!=='AbortError'){$('#net-profile-status').textContent=error.message;controls();}}
  };
  $('#net-interface').onchange=load;$('#net-reload').onclick=load;
  form.onsubmit=async event=>{
   event.preventDefault();if(!profile||busy)return;busy=true;controls();
   try{
-   const data=payload(),result=await api('/api/firewall/network',{method:'POST',body:{...data,action:'preview'}});
+   const data=payload(),result=await api('/api/firewall/network',{method:'POST',body:{...data,action:'preview'}});if(!isCurrent())return;
    previewSignature=JSON.stringify(data);const desired=result.preview.desired,current=result.preview.current;
    const rows=[['Mode',current.mode,desired.mode],['IPv4 addresses',current.addresses.join(', '),desired.addresses.join(', ')||'DHCP'],['Gateway',current.gateway,desired.gateway||'DHCP / no static gateway'],['DNS servers',current.dns.join(', '),desired.dns.join(', ')||'None configured'],['MTU',current.mtu,desired.mtu||'Preserve current']];
    $('#net-preview-result').innerHTML='<h3>Review network changes</h3><div class="table-wrap"><table><thead><tr><th>Property</th><th>Current configuration</th><th>Requested configuration</th></tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(value=>'<td>'+esc(value||'Not set')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div><p class="muted small">No changes applied. IPv6 addresses, DNS search domains and unrelated routes are preserved. DNS input replaces the configured DNS server list.</p>';
@@ -1637,15 +1642,17 @@ async function setupNetworkSettings(){
  };
  for(const action of ['confirm','revert'])$('#net-'+action).onclick=async()=>{
   const id=localStorage.getItem('nitro-network-change');if(!id)return;
-  try{await api('/api/firewall/network',{method:'POST',body:{action,change:id}});$('#net-confirm').disabled=true;$('#net-revert').disabled=true;pollNetworkChange(id);}catch(error){toast(error.message,true);}
+  try{await api('/api/firewall/network',{method:'POST',body:{action,change:id}});if(!isCurrent())return;$('#net-confirm').disabled=true;$('#net-revert').disabled=true;pollNetworkChange(id);}catch(error){toast(error.message,true);}
  };
  controls();
  try{const result=await api('/api/firewall/network');if(result.active){localStorage.setItem('nitro-network-change',result.active.id);pollNetworkChange(result.active.id);}else{const id=localStorage.getItem('nitro-network-change');if(id)pollNetworkChange(id);}}catch(error){toast(error.message,true);}
 }
 async function pollNetworkChange(id){
  clearTimeout(state.networkChangeTimer);if(state.tab!=='firewall'||!$('#net-transaction'))return;
+ const epoch=routeEpoch;
  try{
   const result=await api('/api/firewall/network?change='+encodeURIComponent(id)),change=result.change;
+  if(epoch!==routeEpoch||state.tab!=='firewall'||!$('#net-transaction'))return;
   $('#net-transaction').hidden=false;$('#net-transaction-title').textContent='Network update · '+change.interface+' · '+change.state.replaceAll('_',' ');
   const remaining=Math.max(0,Math.ceil(change.deadline-Date.now()/1000));
   $('#net-transaction-message').textContent=change.message+(change.state==='awaiting_confirmation'?' '+remaining+' seconds remaining.':'');
@@ -1653,7 +1660,7 @@ async function pollNetworkChange(id){
   $('#net-confirm').hidden=$('#net-revert').hidden=!pending;$('#net-confirm').disabled=$('#net-revert').disabled=!pending;
   if(['queued','applying','awaiting_confirmation','rolling_back'].includes(change.state))state.networkChangeTimer=setTimeout(()=>pollNetworkChange(id),2000);
   else localStorage.removeItem('nitro-network-change');
- }catch(error){$('#net-transaction').hidden=false;$('#net-transaction-title').textContent='Reconnecting to network update…';$('#net-transaction-message').textContent='Open Nitro at the new address if it changed. Unconfirmed updates will attempt to restore the previous settings.';state.networkChangeTimer=setTimeout(()=>pollNetworkChange(id),3000);}
+ }catch(error){if(error.name==='AbortError'||epoch!==routeEpoch||state.tab!=='firewall'||!$('#net-transaction'))return;$('#net-transaction').hidden=false;$('#net-transaction-title').textContent='Reconnecting to network update…';$('#net-transaction-message').textContent='Open Nitro at the new address if it changed. Unconfirmed updates will attempt to restore the previous settings.';state.networkChangeTimer=setTimeout(()=>pollNetworkChange(id),3000);}
 }
 
 async function loadFirewall(){
@@ -1678,12 +1685,17 @@ async function loadFirewall(){
   const n=await api('/api/firewall/nat');
   const nrows=n.rules||[];
   $('#fw-nat').innerHTML=nrows.map(r=>`<tr><td>${esc(r.nat_type)}</td><td>${esc(r.protocol)}</td><td class="mono">${esc(r.src_ip)} → ${esc(r.dst_ip)}<div class="muted small">${esc(r.in_iface?'in: '+r.in_iface:r.out_iface?'out: '+r.out_iface:'Any interface')}</div></td><td>${esc(r.src_port)} → ${esc(r.dst_port)}</td><td class="mono">${esc(r.to_ip)}${r.to_port?':'+esc(r.to_port):''}</td><td>${esc(r.comment)}</td><td><input type="checkbox" ${r.enabled?'checked':''} data-fw-toggle="nat" data-id="${r.id}"></td><td><button class="btn small danger" data-fw-del="nat" data-id="${r.id}">Remove</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">No port forwarding rules yet. Add one above.</td></tr>';
-  $('#fw-rules').querySelectorAll('input[data-fw-toggle="rule"]').forEach(cb=>cb.onchange=async()=>{try{await api('/api/firewall/rules/toggle',{method:'POST',body:{id:Number(cb.dataset.id),enabled:cb.checked}});}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}});
-  $('#fw-nat').querySelectorAll('input[data-fw-toggle="nat"]').forEach(cb=>cb.onchange=async()=>{try{await api('/api/firewall/nat/toggle',{method:'POST',body:{id:Number(cb.dataset.id),enabled:cb.checked}});}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}});
+  for(const [id,kind,path] of [['fw-rules','rule','rules'],['fw-nat','nat','nat']]){
+   $('#'+id).querySelectorAll('input[data-fw-toggle="'+kind+'"]').forEach(cb=>cb.onchange=async()=>{
+    const checked=cb.checked;cb.disabled=true;
+    try{await api('/api/firewall/'+path+'/toggle',{method:'POST',body:{id:Number(cb.dataset.id),enabled:checked}});if(state.tab==='firewall')await loadFirewall();}
+    catch(err){cb.checked=!checked;if(err.name!=='AbortError')toast(err.message,true);}finally{cb.disabled=false;}
+   });
+  }
   $('#fw-rules').querySelectorAll('button[data-fw-del="rule"]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this rule?'))return;try{await api('/api/firewall/rules/delete',{method:'POST',body:{id:Number(b.dataset.id)}});toast('Removed.');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}});
   $('#fw-nat').querySelectorAll('button[data-fw-del="nat"]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this forwarding rule?'))return;try{await api('/api/firewall/nat/delete',{method:'POST',body:{id:Number(b.dataset.id)}});toast('Removed.');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}});
   if($('#fw-checks')){await loadFirewallWorkspace();fwEnhanceTables();}
- }catch (err) { if(err.name==='AbortError')return;$('#fw-status').textContent=err.message;}
+ }catch (err) { if(err.name==='AbortError')return;const target=$('#fw-status');if(target)target.textContent=err.message;}
 }
 
 /* ---------- vulnerabilities ---------- */
@@ -3085,9 +3097,19 @@ document.addEventListener('click', async (ev) => {
   } catch (err) { if(err.name==='AbortError')return; toast(err.message, true); }
 });
 
+async function signOut() {
+  const button=$('#logout');if(button.disabled)return;button.disabled=true;
+  try {
+    await api('/api/logout', {method:'POST',body:{}});
+    cancelPageReads();readCache.clear();clearInterval(state.timer);
+    location.reload();
+  } catch(error) {
+    button.disabled=false;toast('Sign out failed. '+error.message,true);
+  }
+}
 document.addEventListener('click', (ev) => {
   if (ev.target.closest('#logout')) {
-    api('/api/logout', { method: 'POST', body: {} }).finally(() => location.reload());
+    signOut();
   }
   if (ev.target.closest('#refresh')) { readCache.clear(); if(state.tab==='overview')loadOverviewLive(true);else setTab(state.tab); }
 });

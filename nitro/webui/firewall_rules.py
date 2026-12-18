@@ -11,6 +11,7 @@ blocklists.
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import os
@@ -174,7 +175,8 @@ def _valid_rate(v: str) -> bool:
     v = (v or "").strip()
     if not v:
         return True
-    return bool(re.fullmatch(r"\d+/(second|minute|hour|day)", v))
+    match = re.fullmatch(r"(\d+)/(second|minute|hour|day)", v)
+    return bool(match and int(match.group(1)) > 0)
 
 
 def _valid_mac(v: str) -> bool:
@@ -195,11 +197,9 @@ def _valid_days(v: str) -> bool:
     v = (v or "").strip()
     if not v:
         return True
-    for part in v.split(","):
-        part = part.strip().lower()[:3]
-        if part and part not in VALID_DAYS:
-            return False
-    return True
+    names = {'mon','monday','tue','tuesday','wed','wednesday','thu','thursday',
+             'fri','friday','sat','saturday','sun','sunday'}
+    return all(part.strip().lower() in names for part in v.split(','))
 
 
 def list_filter_rules(store: Store) -> List[Dict[str, Any]]:
@@ -245,6 +245,10 @@ def normalize_filter(data: Dict[str, Any]) -> Dict[str, Any]:
         return {"ok": False, "error": "Invalid port or range."}
     if not _valid_iface(in_iface) or not _valid_iface(out_iface):
         return {"ok": False, "error": "Invalid interface name."}
+    if (chain == 'input' and out_iface.lower() not in ('', 'any', 'all')) or (chain == 'output' and in_iface.lower() not in ('', 'any', 'all')):
+        return {"ok": False, "error": "Incoming rules cannot match an outgoing interface; outgoing rules cannot match an incoming interface."}
+    if protocol == 'icmp' and any(v not in ('', 'any') for v in (src_port, dst_port)):
+        return {"ok": False, "error": "ICMP has no TCP/UDP ports. Clear the port fields."}
     if rate_limit and not _valid_rate(rate_limit):
         return {"ok": False, "error": "Invalid rate limit (use 10/minute)."}
     time_days = str(data.get("time_days", "") or "").strip()
@@ -266,6 +270,8 @@ def normalize_filter(data: Dict[str, Any]) -> Dict[str, Any]:
     icmp_type = str(data.get("icmp_type", "") or "").strip()
     if icmp_type and icmp_type not in ICMP_TYPES:
         return {"ok": False, "error": "Unknown ICMP type."}
+    if icmp_type not in ('', 'any') and protocol != 'icmp':
+        return {"ok": False, "error": "An ICMP type requires the ICMP protocol."}
     syn_flood = 1 if data.get("syn_flood") else 0
     comment = str(data.get("comment", "") or "").strip()[:255]
     enabled = 1 if data.get("enabled", True) else 0
@@ -298,7 +304,7 @@ def delete_filter_rule(store: Store, rid: int, actor: str) -> Dict[str, Any]:
 
 def toggle_filter_rule(store: Store, rid: int, enabled: bool, actor: str) -> Dict[str, Any]:
     ensure_schema(store)
-    store.db.execute("UPDATE firewall_filter_rules SET enabled=? WHERE id=?",
+    store.db.execute("UPDATE firewall_filter_rules SET enabled=?,applied=0 WHERE id=?",
                      (1 if enabled else 0, rid))
     store.db.commit()
     store.audit(actor, "firewall.rule.toggle", f"id={rid} enabled={enabled}")
@@ -385,7 +391,7 @@ def delete_nat_rule(store: Store, rid: int, actor: str) -> Dict[str, Any]:
 
 def toggle_nat_rule(store: Store, rid: int, enabled: bool, actor: str) -> Dict[str, Any]:
     ensure_schema(store)
-    store.db.execute("UPDATE firewall_nat_rules SET enabled=? WHERE id=?", (1 if enabled else 0, rid))
+    store.db.execute("UPDATE firewall_nat_rules SET enabled=?,applied=0 WHERE id=?", (1 if enabled else 0, rid))
     store.db.commit()
     store.audit(actor, "firewall.nat.toggle", f"id={rid} enabled={enabled}")
     return {"ok": True}
@@ -409,7 +415,7 @@ def _port(v: str) -> str:
     return v
 
 
-def _match_args(rule: Dict[str, Any]) -> List[str]:
+def _match_args(rule: Dict[str, Any], logging: bool = False) -> List[str]:
     args: List[str] = []
     in_iface = (rule.get("in_iface") or "").strip()
     if in_iface and in_iface.lower() not in ("any", "all", ""):
@@ -484,8 +490,14 @@ def _match_args(rule: Dict[str, Any]) -> List[str]:
     # Rate limit.
     rate = (rule.get("rate_limit") or "").strip()
     if rate:
+        # Named hashlimit tables share token state. Isolate every policy and
+        # its logging match so a LOG check cannot consume enforcement tokens.
+        identity = {key:rule.get(key) for key in ('id','chain','protocol','src_ip','dst_ip',
+                    'src_port','dst_port','in_iface','out_iface','rate_limit')}
+        digest = hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:10]
+        name = ('nfl' if logging else 'nfr') + digest
         args += ["-m", "hashlimit", "--hashlimit", rate, "--hashlimit-burst", "5",
-                "--hashlimit-mode", "srcip", "--hashlimit-name", "nitrofw"]
+                "--hashlimit-mode", "srcip", "--hashlimit-name", name]
     return args
 
 
@@ -750,7 +762,7 @@ def _apply_rules(store: Store, dry: bool, actor: str = "system") -> Dict[str, An
         dir_rules = [r for r in filter_rules if (r.get("chain") or "input").lower() == direction]
         for r in sorted(dir_rules, key=lambda x: int(x.get("rule_order") or 0)):
             if r.get("log"):
-                commands.append(["iptables", "-A", chain] + _match_args(r) +
+                commands.append(["iptables", "-A", chain] + _match_args(r, logging=True) +
                                 ["-m", "limit", "--limit", "10/second", "--limit-burst", "20", "-j", "LOG", "--log-prefix", "NITRO-FW: ", "--log-level", "4"])
             commands.append(["iptables", "-A", chain] + _match_args(r) + ["-j", "RETURN" if _target_for(r) == "ACCEPT" else _target_for(r)])
         default_pol = {"input": pol["default_input"], "forward": pol["default_forward"],
@@ -982,39 +994,50 @@ def status(store: Store) -> Dict[str, Any]:
     }
 
 
-def persist_rules(store: Store) -> Dict[str, Any]:
-    """Save the currently applied firewall rules so they survive a reboot."""
-    import subprocess as _sp
-    os.makedirs("/etc/iptables", exist_ok=True)
-    os.makedirs("/var/lib/nitro", exist_ok=True)
-    saved = []
-    errors = []
-    if shutil.which("iptables-save"):
-        try:
-            with open("/etc/iptables/rules.v4", "w") as f:
-                proc = _sp.run(["iptables-save"], stdout=f, stderr=_sp.PIPE, text=True, timeout=30)
-                if proc is not None and getattr(proc, "returncode", 0) not in (0, None):
-                    err = getattr(proc, "stderr", "") or "command failed"
-                    raise _sp.CalledProcessError(proc.returncode, "iptables-save", stderr=err)
-            saved.append("/etc/iptables/rules.v4")
-        except (OSError, _sp.SubprocessError) as exc:
-            msg = getattr(exc, "stderr", None) or str(exc)
-            errors.append(f"iptables-save: {str(msg).strip()}")
+PERSIST_PATHS = (Path('/etc/iptables/rules.v4'), Path('/var/lib/nitro/firewall.rules'))
+
+
+def _atomic_snapshot(path: Path, content: str) -> None:
+    import tempfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
     try:
-        with open("/var/lib/nitro/firewall.rules", "w") as f:
-            f.write("# Nitro VM firewall rules\n")
-            f.write("# Restore with: iptables-restore < /var/lib/nitro/firewall.rules\n")
-        with open("/var/lib/nitro/firewall.rules", "a") as f:
-            proc = _sp.run(["iptables-save"], stdout=f, stderr=_sp.PIPE, text=True, timeout=30)
-            if proc is not None and getattr(proc, "returncode", 0) not in (0, None):
-                err = getattr(proc, "stderr", "") or "command failed"
-                raise _sp.CalledProcessError(proc.returncode, "iptables-save", stderr=err)
-        saved.append("/var/lib/nitro/firewall.rules")
-    except (OSError, _sp.SubprocessError) as exc:
-        msg = getattr(exc, "stderr", None) or str(exc)
-        errors.append(f"nitro save: {str(msg).strip()}")
-    store.audit("system", "firewall.persist", f"saved={saved} errors={errors}")
-    return {"ok": not errors, "saved": saved, "errors": errors}
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                         prefix='.' + path.name + '-', delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(content);stream.flush();os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:temporary.unlink(missing_ok=True)
+
+
+def persist_rules(store: Store) -> Dict[str, Any]:
+    """Atomically save one verified kernel snapshot; never truncate on failure."""
+    saved = [];errors = [];boot_restore = False
+    try:
+        proc = subprocess.run(['iptables-save'], capture_output=True, text=True, timeout=30)
+        if proc.returncode or not proc.stdout.strip():
+            raise RuntimeError(proc.stderr.strip() or 'iptables-save returned an empty snapshot.')
+        content = proc.stdout
+        # No target is opened until the complete snapshot has been collected.
+        for path in PERSIST_PATHS:
+            try:
+                _atomic_snapshot(path, content);saved.append(str(path))
+            except OSError as exc:errors.append(str(exc))
+    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+        errors.append(str(getattr(exc, 'stderr', '') or exc))
+    if saved and Path('/usr/share/netfilter-persistent/plugins.d/15-ip4tables').is_file():
+        try:
+            result = subprocess.run(['systemctl','is-enabled','netfilter-persistent'], capture_output=True, text=True, timeout=5)
+            boot_restore = result.returncode == 0 and result.stdout.strip() == 'enabled'
+        except (OSError, subprocess.SubprocessError):pass
+    note = ('Kernel snapshot saved; netfilter-persistent boot restore is enabled.' if boot_restore else
+            'Kernel snapshot saved. Automatic boot restore was not verified; configure the host persistence service separately.')
+    if errors:note = 'Snapshot could not be saved completely. Existing files are retained when a write fails.'
+    store.audit('system', 'firewall.persist', f'saved={saved} errors={errors}')
+    return {'ok':not errors, 'saved':saved, 'errors':errors, 'error':'; '.join(errors),
+            'boot_restore':boot_restore, 'note':note}
+
 
 def apply_rules(store: Store, dry: bool, actor: str = "system") -> Dict[str, Any]:
     """Serialize policy replacement so two administrators cannot interleave commands."""
