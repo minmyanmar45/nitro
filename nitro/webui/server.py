@@ -348,9 +348,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_bytes(body, "text/html; charset=utf-8")
             if path.startswith("/static/"):
                 name = path.rsplit("/", 1)[-1]
-                if name not in ("app.css", "layout.css", "app.js", "mark.svg"):
+                if name not in ("app.css", "layout.css", "app.js", "firewall-workspace.js", "mark.svg"):
                     return self.send_json({"error": "Not found."}, 404)
-                mime = {"app.css": "text/css", "layout.css": "text/css", "app.js": "text/javascript", "mark.svg": "image/svg+xml"}[name]
+                mime = {"app.css": "text/css", "layout.css": "text/css", "app.js": "text/javascript", "firewall-workspace.js": "text/javascript", "mark.svg": "image/svg+xml"}[name]
                 body = (STATIC / name).read_bytes()
                 etag = '"' + hashlib.sha256(body).hexdigest()[:24] + '"'
                 extra = {'ETag': etag, 'Cache-Control': 'public, max-age=0, must-revalidate'}
@@ -2328,6 +2328,36 @@ def api_network_update(handler: Handler) -> None:
         return handler.send_json({'ok': False, 'error': str(exc)}, 400)
 
 
+
+def api_firewall_workspace(handler: Handler) -> None:
+    if not handler.require(admin=True): return
+    from . import firewall_workspace
+    with handler.store as store: return handler.send_json(firewall_workspace.snapshot(store))
+
+
+def api_firewall_workspace_action(handler: Handler) -> None:
+    user=handler.require(admin=True)
+    if not user or not handler.check_csrf(user): return
+    from . import firewall_workspace
+    try:
+        data=handler.body_json()
+        if not isinstance(data,dict) or not isinstance(data.get('data',{}),dict):raise ValueError('A JSON object is required.')
+        with handler.store as store: result=firewall_workspace.action(store,data,user['username'])
+        return handler.send_json(result,200 if result.get('ok') else 400)
+    except (ValueError,TypeError) as exc:return handler.send_json({'error':str(exc)},400)
+
+
+def api_firewall_lookup(handler: Handler) -> None:
+    user=handler.require(admin=True)
+    if not user or not handler.check_csrf(user): return
+    from . import firewall_workspace
+    try:
+        data=handler.body_json()
+        if not isinstance(data,dict):raise ValueError('A JSON object is required.')
+        with handler.store as store: result=firewall_workspace.lookup(store,data)
+        return handler.send_json(result)
+    except (ValueError,TypeError) as exc:return handler.send_json({'error':str(exc)},400)
+
 def api_firewall_status(handler: Handler) -> None:
     user = handler.require()
     if not user:
@@ -2518,6 +2548,7 @@ GET_ROUTES: Dict[str, Callable[[Handler], None]] = {
     "/api/mitre": api_mitre,
     "/api/firewall/network": api_network_settings,
     "/api/firewall/status": api_firewall_status,
+    "/api/firewall/workspace": api_firewall_workspace,
     "/api/firewall/rules": api_firewall_rules,
     "/api/firewall/nat": api_firewall_nat,
     "/api/agent/evaluate": api_agent_evaluate,
@@ -2589,6 +2620,8 @@ POST_ROUTES: Dict[str, Callable[[Handler], None]] = {
     "/api/activity/control": api_activity_control,
     "/api/firewall/network": api_network_update,
     "/api/firewall/rules/add": api_firewall_rules_add,
+    "/api/firewall/workspace/action": api_firewall_workspace_action,
+    "/api/firewall/lookup": api_firewall_lookup,
     "/api/firewall/rules/delete": api_firewall_rules_delete,
     "/api/firewall/rules/toggle": api_firewall_rules_toggle,
     "/api/firewall/nat/add": api_firewall_nat_add,

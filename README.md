@@ -12,7 +12,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanm
 
 The script downloads the source over verified HTTPS. It auto-detects the OS, version, package manager and existing firewall/web server/sensor. It then installs the needed packages (Python, PyYAML, audit, routing, firewall tools), backs up an existing installation, and starts Nitro. Missing optional packages are skipped without stopping the install. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
 
-Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.3` to install a release tag instead of `main`.
+Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.4` to install a release tag instead of `main`.
 
 New installations listen on **127.0.0.1:9090**, with response dry run enabled. Connect through an SSH forward, or use an HTTPS reverse proxy:
 
@@ -77,3 +77,5 @@ See [0.8.0 changes and validation](docs/RELEASE-0.8.0.md), [upstream research](d
 ## License
 
 The repository retains its GPL-3.0 license. Existing third-party or component notices remain in their files. ModSecurity, OWASP CRS, Suricata and downloaded community rules retain their respective upstream licenses; those engines are not rebranded as original Nitro implementations.
+
+Firewall policy editing, objects, NAT examples and draft lookup are explained in [the firewall guide](docs/FIREWALL_GUIDE.md).

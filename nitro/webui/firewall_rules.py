@@ -120,6 +120,8 @@ def ensure_schema(store: Store) -> None:
         except Exception:
             pass
 
+    if 'rule_order' not in {r[1] for r in store.db.execute('PRAGMA table_info(firewall_nat_rules)')}:
+        store.db.execute('ALTER TABLE firewall_nat_rules ADD COLUMN rule_order INTEGER NOT NULL DEFAULT 0')
     for col in ("in_iface", "out_iface"):
         existing = {r[1] for r in store.db.execute("PRAGMA table_info(firewall_nat_rules)")}
         if col not in existing:
@@ -207,8 +209,7 @@ def list_filter_rules(store: Store) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-def add_filter_rule(store: Store, data: Dict[str, Any], actor: str) -> Dict[str, Any]:
-    ensure_schema(store)
+def normalize_filter(data: Dict[str, Any]) -> Dict[str, Any]:
     chain = str(data.get("chain", "input") or "input").lower()
     if chain not in VALID_CHAINS:
         return {"ok": False, "error": "Unknown chain (use input, forward or output)."}
@@ -268,19 +269,23 @@ def add_filter_rule(store: Store, data: Dict[str, Any], actor: str) -> Dict[str,
     syn_flood = 1 if data.get("syn_flood") else 0
     comment = str(data.get("comment", "") or "").strip()[:255]
     enabled = 1 if data.get("enabled", True) else 0
-    order = int(data.get("order", 0) or 0)
-    now = time.time()
-    store.db.execute(
-        """INSERT INTO firewall_filter_rules
-           (rule_order,chain,action,protocol,src_ip,dst_ip,src_port,dst_port,in_iface,out_iface,zone,rate_limit,log,comment,enabled,created,
-            time_days,time_start,time_end,conn_limit,mac_src,icmp_type,service,syn_flood)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (order, chain, action, protocol, src_ip, dst_ip, src_port, dst_port, in_iface, out_iface, zone, rate_limit, log, comment, enabled, now,
-         time_days, time_start, time_end, conn_limit, mac_src, icmp_type, service, syn_flood))
-    store.db.commit()
-    store.audit(actor, "firewall.rule.add",
-                f"chain={chain} action={action} proto={protocol} src={src_ip} dst={dst_ip} dport={dst_port}")
-    return {"ok": True}
+    try: order = int(data.get("order", 0) or 0)
+    except (ValueError, TypeError): return {"ok": False, "error": "Order must be an integer."}
+    if not 0 <= order <= 1000000: return {"ok": False, "error": "Order must be from 0 to 1000000."}
+    return {"ok": True, "rule": {'rule_order': order, 'chain': chain, 'action': action, 'protocol': protocol, 'src_ip': src_ip, 'dst_ip': dst_ip, 'src_port': src_port, 'dst_port': dst_port, 'in_iface': in_iface, 'out_iface': out_iface, 'zone': zone, 'rate_limit': rate_limit, 'log': log, 'comment': comment, 'enabled': enabled, 'time_days': time_days, 'time_start': time_start, 'time_end': time_end, 'conn_limit': conn_limit, 'mac_src': mac_src, 'icmp_type': icmp_type, 'service': service, 'syn_flood': syn_flood}}
+
+
+def add_filter_rule(store: Store, data: Dict[str, Any], actor: str) -> Dict[str, Any]:
+    ensure_schema(store)
+    if 'order' not in data:
+        data = {**data, 'order': min(1000000, store.db.execute('SELECT COALESCE(MAX(rule_order),0)+10 FROM firewall_filter_rules').fetchone()[0])}
+    result = normalize_filter(data)
+    if not result['ok']: return result
+    rule = result['rule']; columns = list(rule) + ['created']
+    values = list(rule.values()) + [time.time()]
+    cursor = store.db.execute('INSERT INTO firewall_filter_rules (' + ','.join(columns) + ') VALUES (' + ','.join('?' for _ in columns) + ')', values)
+    store.db.commit(); store.audit(actor, 'firewall.rule.add', f"id={cursor.lastrowid} chain={rule['chain']} action={rule['action']} proto={rule['protocol']} src={rule['src_ip']} dst={rule['dst_ip']} dport={rule['dst_port']}")
+    return {'ok': True, 'id': cursor.lastrowid}
 
 
 def delete_filter_rule(store: Store, rid: int, actor: str) -> Dict[str, Any]:
@@ -303,12 +308,11 @@ def toggle_filter_rule(store: Store, rid: int, enabled: bool, actor: str) -> Dic
 def list_nat_rules(store: Store) -> List[Dict[str, Any]]:
     ensure_schema(store)
     rows = store.db.execute(
-        "SELECT * FROM firewall_nat_rules ORDER BY id ASC").fetchall()
+        "SELECT * FROM firewall_nat_rules ORDER BY rule_order ASC, id ASC").fetchall()
     return [dict(r) for r in rows]
 
 
-def add_nat_rule(store: Store, data: Dict[str, Any], actor: str) -> Dict[str, Any]:
-    ensure_schema(store)
+def normalize_nat(data: Dict[str, Any]) -> Dict[str, Any]:
     nat_type = str(data.get("nat_type", "dnat")).lower()
     if nat_type not in VALID_NAT_TYPES:
         return {"ok": False, "error": "Unknown NAT type."}
@@ -356,16 +360,19 @@ def add_nat_rule(store: Store, data: Dict[str, Any], actor: str) -> Dict[str, An
         return {"ok": False, "error": "Masquerade requires a source network and outgoing interface."}
     comment = str(data.get("comment", "") or "").strip()[:255]
     enabled = 1 if data.get("enabled", True) else 0
-    now = time.time()
-    store.db.execute(
-        """INSERT INTO firewall_nat_rules
-           (nat_type,protocol,src_ip,dst_ip,src_port,dst_port,to_ip,to_port,comment,enabled,created,in_iface,out_iface)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-        (nat_type, protocol, src_ip, dst_ip, src_port, dst_port, to_ip, to_port, comment, enabled, now, in_iface, out_iface))
-    store.db.commit()
-    store.audit(actor, "firewall.nat.add",
-                f"type={nat_type} proto={protocol} dst={dst_ip}:{dst_port} -> {to_ip}:{to_port}")
-    return {"ok": True}
+    return {"ok": True, "rule": {'nat_type': nat_type, 'protocol': protocol, 'src_ip': src_ip, 'dst_ip': dst_ip, 'src_port': src_port, 'dst_port': dst_port, 'to_ip': to_ip, 'to_port': to_port, 'comment': comment, 'enabled': enabled, 'in_iface': in_iface, 'out_iface': out_iface}}
+
+
+def add_nat_rule(store: Store, data: Dict[str, Any], actor: str) -> Dict[str, Any]:
+    ensure_schema(store)
+    result = normalize_nat(data)
+    if not result['ok']: return result
+    rule = result['rule']; columns = list(rule) + ['created', 'rule_order']
+    order = store.db.execute('SELECT COALESCE(MAX(rule_order),0)+10 FROM firewall_nat_rules').fetchone()[0]
+    values = list(rule.values()) + [time.time(), order]
+    cursor = store.db.execute('INSERT INTO firewall_nat_rules (' + ','.join(columns) + ') VALUES (' + ','.join('?' for _ in columns) + ')', values)
+    store.db.commit(); store.audit(actor, 'firewall.nat.add', f"id={cursor.lastrowid} type={rule['nat_type']} proto={rule['protocol']} dst={rule['dst_ip']}:{rule['dst_port']} -> {rule['to_ip']}:{rule['to_port']}")
+    return {'ok': True, 'id': cursor.lastrowid}
 
 
 def delete_nat_rule(store: Store, rid: int, actor: str) -> Dict[str, Any]:

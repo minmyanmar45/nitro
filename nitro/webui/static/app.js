@@ -1571,12 +1571,12 @@ async function viewFirewall(){
  $('#fw-rule-form').onsubmit=async ev=>{
    ev.preventDefault();
    const body={chain:$('#fw-chain').value,action:$('#fw-action').value,protocol:$('#fw-proto').value,service:$('#fw-service').value,src_ip:$('#fw-src').value.trim(),dst_ip:$('#fw-dst').value.trim(),src_port:$('#fw-sport').value.trim(),dst_port:$('#fw-dport').value.trim(),in_iface:$('#fw-in').value.trim(),out_iface:$('#fw-out').value.trim(),mac_src:$('#fw-mac').value.trim(),icmp_type:$('#fw-icmp').value,conn_limit:$('#fw-connlimit').value.trim(),rate_limit:$('#fw-rate').value.trim(),time_days:$('#fw-days').value.trim(),time_start:$('#fw-tstart').value.trim(),time_end:$('#fw-tend').value.trim(),log:$('#fw-log').checked,syn_flood:$('#fw-synflood').checked,comment:$('#fw-comment').value.trim()};
-   try{const r=await api('/api/firewall/rules/add',{method:'POST',body});if(!r.ok)throw new Error(r.error||'Failed');toast('Network draft saved. Preview and apply to activate.');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
+   try{const r=await fwSave('rule',body);if(!r.ok)throw new Error(r.error||'Failed');toast('Network draft saved. Preview and apply to activate.');fwCancel('rule');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
  };
  $('#fw-nat-form').onsubmit=async ev=>{
    ev.preventDefault();
    const body={nat_type:$('#fw-nat-type').value,protocol:$('#fw-nat-proto').value,in_iface:$('#fw-nat-in').value.trim(),out_iface:$('#fw-nat-out').value.trim(),src_ip:$('#fw-nat-src').value.trim(),src_port:$('#fw-nat-sport').value.trim(),dst_ip:$('#fw-nat-dst').value.trim(),dst_port:$('#fw-nat-dport').value.trim(),to_ip:$('#fw-nat-toip').value.trim(),to_port:$('#fw-nat-toport').value.trim(),comment:$('#fw-nat-comment').value.trim()};
-   try{const r=await api('/api/firewall/nat/add',{method:'POST',body});if(!r.ok)throw new Error(r.error||'Failed');toast('NAT draft saved. Preview and apply to activate.');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
+   try{const r=await fwSave('nat',body);if(!r.ok)throw new Error(r.error||'Failed');toast('NAT draft saved. Preview and apply to activate.');fwCancel('nat');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
  };
  $('#fw-apply-dry').onclick=async()=>{try{const r=await api('/api/firewall/apply',{method:'POST',body:{dry:true}});$('#fw-apply-status').textContent='Preview: '+r.filter_count+' network, '+r.nat_count+' forwarding rules. '+(r.error||'');openModal('<h2>Firewall change preview</h2><p>Review these commands before applying. No firewall rules were changed.</p><p>'+esc((r.notes||[]).join(' '))+'</p><pre>'+esc((r.commands||[]).join('\n'))+'</pre>');toast(r.ok?'Preview complete.':'Preview needs attention.',!r.ok);}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
  $('#fw-apply-live').onclick=async()=>{if(!confirm('Apply all rules to the server firewall now?'))return;try{const r=await api('/api/firewall/apply',{method:'POST',body:{dry:false}});$('#fw-apply-status').textContent=(r.applied?'Applied. ':'')+'Network: '+r.filter_count+' Forwarding: '+r.nat_count+' '+(r.error||'');toast(r.applied?'Rules applied.':'Apply failed: '+(r.error||'Unknown error'),!r.applied);await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}};
@@ -1585,6 +1585,7 @@ async function viewFirewall(){
  $('#fw-pol-in').onchange=$('#fw-pol-fwd').onchange=$('#fw-pol-out').onchange=$('#fw-conntrack').onchange=$('#fw-syncookies').onchange=$('#fw-hostile').onchange=async()=>{
    try{await api('/api/firewall/policy',{method:'POST',body:{default_input:$('#fw-pol-in').value,default_forward:$('#fw-pol-fwd').value,default_output:$('#fw-pol-out').value,conntrack_invalid:$('#fw-conntrack').checked,syncookies:$('#fw-syncookies').checked,hostile_networks:$('#fw-hostile').checked}});toast('Policy saved.');}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}
  };
+ await setupFirewallWorkspace();
 }
 async function setupNetworkSettings(){
  let profile=null,previewSignature='',busy=false,loadSequence=0;
@@ -1681,6 +1682,7 @@ async function loadFirewall(){
   $('#fw-nat').querySelectorAll('input[data-fw-toggle="nat"]').forEach(cb=>cb.onchange=async()=>{try{await api('/api/firewall/nat/toggle',{method:'POST',body:{id:Number(cb.dataset.id),enabled:cb.checked}});}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}});
   $('#fw-rules').querySelectorAll('button[data-fw-del="rule"]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this rule?'))return;try{await api('/api/firewall/rules/delete',{method:'POST',body:{id:Number(b.dataset.id)}});toast('Removed.');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}});
   $('#fw-nat').querySelectorAll('button[data-fw-del="nat"]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove this forwarding rule?'))return;try{await api('/api/firewall/nat/delete',{method:'POST',body:{id:Number(b.dataset.id)}});toast('Removed.');await loadFirewall();}catch (err) { if(err.name==='AbortError')return;toast(err.message,true);}});
+  if($('#fw-checks')){await loadFirewallWorkspace();fwEnhanceTables();}
  }catch (err) { if(err.name==='AbortError')return;$('#fw-status').textContent=err.message;}
 }
 
