@@ -2,15 +2,17 @@
 
 Nitro combines a Python security console, native timed IP bans, web application firewall policy and Suricata network inspection. It collects evidence, explains what was observed, and can apply administrator-controlled responses through UFW, iptables or firewalld. The interface is English and works on desktop, tablet and phone screens.
 
-## Install 0.8.1
+## One-click install
 
-On a supported, booted systemd host with `curl`, `tar` and `sha256sum`:
+Supported hosts: Ubuntu 22.04+, Debian 12+, RHEL/Rocky/AlmaLinux 8+, CentOS Stream 9+, Fedora and Amazon Linux 2023. The host must be booted with systemd and have `curl`, `tar` and `sha256sum`:
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/v0.8.1/nitro-install.sh | sudo bash -s -- --yes
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh | sudo bash -s -- --yes
 ```
 
-Preview the package and integration plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). The script downloads the versioned source archive over verified HTTPS. It installs core dependencies, detects the existing firewall/web server/sensor, backs up an existing installation, and starts Nitro. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
+The script downloads the source over verified HTTPS. It auto-detects the OS, version, package manager and existing firewall/web server/sensor. It then installs the needed packages (Python, PyYAML, audit, routing, firewall tools), backs up an existing installation, and starts Nitro. Missing optional packages are skipped without stopping the install. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
+
+Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.2` to install a release tag instead of `main`.
 
 New installations listen on **127.0.0.1:9090**, with response dry run enabled. Connect through an SSH forward, or use an HTTPS reverse proxy:
 
@@ -47,6 +49,12 @@ NitroWAF is **not an independent replacement for the ModSecurity runtime**. Nitr
 5. Confirm both the action result and the native rule. Review false positives before increasing sensitivity.
 
 The default timed ban is **129600 minutes (90 days)**. Administrators can change it. Global dry run, response mode, permanent allowlist and native firewall results govern automatic action; changing a label does not establish that protection is active.
+
+## VPS QUIC / HTTP/3 control
+
+In **Settings → QUIC / HTTP/3 · VPS**, choose **Block** to insert Nitro-owned inbound UDP/443 drop rules for IPv4 and the enabled IPv6 stack. **Remove Nitro block** removes only these exact rules. TCP/443, SSH, forwarded traffic, outgoing UDP and Cloudflare zone settings are unchanged. This also affects other services on UDP/443; it is a port policy, not application-level QUIC detection.
+
+No protocol policy is enabled by installation alone. Global dry run previews changes. The saved choice is reconciled when Nitro starts and every ten seconds while it runs; a firewall reload can briefly remove the hook until reconciliation. Status checks rule presence and INPUT ordering. The kernel needs iptables/ip6tables compatibility commands and netfilter access. Earlier packet-processing hooks or external network firewalls are outside this control. Removing the Nitro block does not enable a web server or override another firewall block.
 
 ## Development
 

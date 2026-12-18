@@ -130,7 +130,7 @@ NETWORK_SIDS: Dict[str, Tuple[str, str]] = {
     "9903002": ("TA0040 Impact · T1499.002 Endpoint Denial of Service: Service Exhaustion Flood", "IPS drop: HTTP request flood rate"),
     "9903003": ("TA0040 Impact · T1498.001 Network Denial of Service: Direct Network Flood", "IPS drop: UDP flood rate"),
     "9903004": ("TA0040 Impact · T1498.001 Network Denial of Service: Direct Network Flood", "IPS drop: ICMP echo flood rate"),
-    "9903005": ("TA0040 Impact · T1499.002 Endpoint Denial of Service: Service Exhaustion Flood", "IPS drop: slow HTTP connection flood"),
+    "9903005": ("TA0040 Impact · T1499.002 Endpoint Denial of Service: Service Exhaustion Flood", "IPS drop: HTTP flood"),
 }
 
 # Signatures whose packet-only evidence can be spoofed: visible, never auto-scored.

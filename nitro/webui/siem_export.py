@@ -231,9 +231,9 @@ def export_event(event):
 
     if siem_file == "auto":
         siem_file = "/var/log/nitro/siem-events.jsonl"
-    if not wazuh_file:
-        wazuh_file = "/var/log/nitro/wazuh-events.jsonl"
 
+    # The settings-driven Wazuh export lives in wazuh.py.  Only write here
+    # when NITRO_WAZUH_EVENTS_FILE is set explicitly, to avoid duplicate lines.
     if not (syslog_host or webhook_url or splunk_url or siem_file or wazuh_file):
         return
 
@@ -256,8 +256,9 @@ def export_event(event):
         # File (generic SIEM)
         if siem_file:
             _file_append(siem_file, json.dumps(payload, default=str))
-        # Wazuh JSONL file (always Wazuh format)
-        _file_append(wazuh_file, json.dumps(wazuh_payload, default=str))
+        # Wazuh JSONL file (legacy environment configuration)
+        if wazuh_file:
+            _file_append(wazuh_file, json.dumps(wazuh_payload, default=str))
 
     threading.Thread(target=_do, daemon=True).start()
 

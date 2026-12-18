@@ -69,10 +69,11 @@ def configure_localfile(dry=False):
         if not Path(p).exists() and not dry:
             continue
         fmt = "json" if p.endswith(".jsonl") else "syslog"
+        label = '\n    <label key="@source">nitro</label>' if p == "/var/log/nitro/wazuh-events.jsonl" else ""
         blocks += f"""
   <localfile>
     <log_format>{fmt}</log_format>
-    <location>{p}</location>
+    <location>{p}</location>{label}
   </localfile>
 """
     # Append before </ossec_config>

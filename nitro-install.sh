@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Nitro bootstrap: local checkout or versioned GitHub source over verified HTTPS.
-# curl -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh | sudo bash -s -- --yes
+# Nitro one-click bootstrap: local checkout or GitHub source over verified HTTPS.
+# curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh | sudo bash -s -- --yes
 set -Eeuo pipefail
-NITRO_VERSION="${NITRO_VERSION:-v0.8.1}"
+NITRO_VERSION="${NITRO_VERSION:-main}"
 if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
  cat <<'EOF'
 Nitro Defense In Depth installer
@@ -17,8 +17,11 @@ Nitro Defense In Depth installer
   --inline-ports LIST   Web TCP ports for inline IPS (default 80,443,8080,8443)
   --replace-vendor      Explicitly replace an active vendor Suricata service
 
+Auto-detects Ubuntu, Debian, RHEL, Rocky, AlmaLinux, CentOS Stream,
+Fedora and Amazon Linux 2023, then installs missing dependencies.
+
 Remote listening requires NITRO_TLS_CERT and NITRO_TLS_KEY.
-NITRO_VERSION selects a release tag or 40-character commit.
+NITRO_VERSION selects main (default), a release tag or a 40-character commit.
 NITRO_SHA256 optionally pins the downloaded source archive digest.
 Existing users, TLS settings, policy and stopped integrations are preserved.
 EOF
@@ -31,7 +34,7 @@ if [[ -n "$SCRIPT" && -f "$SCRIPT" ]]; then
   exec bash "$SOURCE/deploy/install-console.sh" "$@"
  fi
 fi
-[[ "$NITRO_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$NITRO_VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Use a release tag (v0.8.1) or full commit ID.' >&2;exit 2; }
+[[ "$NITRO_VERSION" == main || "$NITRO_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$NITRO_VERSION" =~ ^[0-9a-f]{40}$ ]] || { echo 'Use main, a release tag (v0.8.2) or a full commit ID.' >&2;exit 2; }
 for tool in curl tar sha256sum; do command -v "$tool" >/dev/null || { echo "Install $tool first, then retry." >&2;exit 1; };done
 TEMP_DIR="$(mktemp -d)";trap 'rm -rf "$TEMP_DIR"' EXIT
 URL="https://codeload.github.com/minmyanmar45/nitro/tar.gz/$NITRO_VERSION"

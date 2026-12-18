@@ -39,7 +39,7 @@ def collect(path, hours):
             item['n'] += n
             denied = row['enforcement'] in ('block', 'ban')
             blocked += n if denied else 0
-            name = names.get(row['source'], 'Other sensors')
+            name = names.get(row['source'], 'Nitro sensors')
             layer = layers.setdefault(name, dict(name=name, events=0, blocked=0))
             layer['events'] += n; layer['blocked'] += n if denied else 0
         unique = store.db.execute("SELECT COUNT(DISTINCT ip) FROM events WHERE epoch>=? AND epoch<? AND ip<>''", (since, now)).fetchone()[0]

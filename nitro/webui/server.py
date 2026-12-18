@@ -25,7 +25,7 @@ from .. import __version__, ai, nginx as nginx_mod
 from ..config import load_config
 from . import osactivity
 from . import network_settings
-from . import advisor, agent, auth, control, events, firewall, firewall_rules, honeypot, intel, mitre, patch, scanner, useraudit, monitor, cloudflare, webservers
+from . import advisor, agent, auth, control, events, firewall, firewall_rules, honeypot, intel, mitre, patch, scanner, useraudit, monitor, cloudflare, webservers, telegram, wazuh
 from .store import Store
 
 STATIC = Path(__file__).parent / "static"
@@ -143,6 +143,20 @@ def flags(store: Store) -> Dict[str, Any]:
         "ai": ai.is_available(ai_config(store)),
         "demo": store.get_bool("demo_mode", False),
         "agent_mode": agent.mode(store),
+        "telegram_enabled": telegram.enabled(store),
+        "telegram_token": bool(telegram.token(store)),
+        "telegram_chat_ids": "\n".join(telegram.chat_ids(store)),
+        "telegram_min_severity": telegram.min_severity(store),
+        "telegram_last_error": store.setting("telegram_last_error", ""),
+        "telegram_last_ok": store.setting("telegram_last_ok", ""),
+        "wazuh_enabled": wazuh.enabled(store),
+        "wazuh_min_severity": wazuh.min_severity(store),
+        "wazuh_events_file": wazuh.events_file(store),
+        "wazuh_last_error": store.setting("wazuh_last_error", ""),
+        "wazuh_last_ok": store.setting("wazuh_last_ok", ""),
+        "wazuh_events_sent": store.setting("wazuh_events_sent", "0"),
+        "wazuh_hostname": wazuh.hostname(),
+        "wazuh_uptime": wazuh.uptime_text(),
     }
 
 
@@ -1937,6 +1951,21 @@ def api_agent_settings(handler: Handler) -> None:
                                   "agent": agent.status(store)})
 
 
+def api_quic_status(handler: Handler) -> None:
+    if not handler.require(admin=True): return
+    from . import quic
+    with handler.store as store: return handler.send_json(quic.status(store))
+
+
+def api_quic_change(handler: Handler) -> None:
+    user = handler.require(admin=True)
+    if not user or not handler.check_csrf(user): return
+    from . import quic
+    try:
+        with handler.store as store: result = quic.change(store, handler.body_json().get('blocked'), user['username'])
+        return handler.send_json(result)
+    except ValueError as exc: return handler.send_json({'error': str(exc)}, 400)
+
 def api_settings(handler: Handler) -> None:
     user = handler.require(admin=True)
     if not user:
@@ -1985,10 +2014,72 @@ def api_settings(handler: Handler) -> None:
         for key in ("ai_base_url", "ai_model"):
             if key in data:
                 store.set_setting(key, str(data[key]))
+        if "telegram_enabled" in data:
+            store.set_setting("telegram_enabled", "1" if data["telegram_enabled"] else "0")
+        if "telegram_chat_ids" in data:
+            try:
+                chats = telegram.parse_chats(data.get("telegram_chat_ids"))
+            except ValueError as exc:
+                return handler.send_json({"error": str(exc)}, 400)
+            store.set_setting("telegram_chat_ids", "\n".join(chats))
+        if "telegram_min_severity" in data:
+            value = str(data.get("telegram_min_severity") or "").strip().lower()
+            if value in telegram.MIN_ALLOWED:
+                store.set_setting("telegram_min_severity", value)
+        if "telegram_bot_token" in data:
+            value = str(data.get("telegram_bot_token") or "").strip()
+            if value:
+                store.set_setting("telegram_bot_token", value)
+            elif data.get("telegram_bot_token_clear"):
+                store.set_setting("telegram_bot_token", "")
+        if "wazuh_min_severity" in data:
+            value = str(data.get("wazuh_min_severity") or "").strip().lower()
+            if value not in wazuh.MIN_ALLOWED:
+                return handler.send_json({"error": "Wazuh minimum severity must be high or critical."}, 400)
+            store.set_setting("wazuh_min_severity", value)
+        if "wazuh_events_file" in data:
+            try:
+                path = wazuh.validate_events_file(data.get("wazuh_events_file"))
+            except ValueError as exc:
+                return handler.send_json({"error": str(exc)}, 400)
+            store.set_setting("wazuh_events_file", path)
+        if "wazuh_enabled" in data:
+            store.set_setting("wazuh_enabled", "1" if data["wazuh_enabled"] else "0")
+            if data["wazuh_enabled"]:
+                try:
+                    wazuh.validate_events_file(store.setting("wazuh_events_file", wazuh.DEFAULT_EVENTS_FILE))
+                except ValueError:
+                    store.set_setting("wazuh_events_file", wazuh.DEFAULT_EVENTS_FILE)
         store.audit(user["username"], "settings.update",
-                    ",".join(k for k in data if not k.endswith("key")))
+                    ",".join(k for k in data if not k.endswith("key")
+                             and "token" not in k))
         clear_posture_cache()
         return handler.send_json({"ok": True, "flags": flags(store)})
+
+
+def api_telegram_test(handler: Handler) -> None:
+    user = handler.require(admin=True)
+    if not user:
+        return
+    if not handler.check_csrf(user):
+        return
+    with handler.store as store:
+        result = telegram.send_test(store)
+        store.audit(user["username"], "telegram.test",
+                    f"sent={result.get('sent', 0)}/{result.get('total', 0)}")
+    return handler.send_json(result, 200 if result.get("ok") else 400)
+
+
+def api_wazuh_test(handler: Handler) -> None:
+    user = handler.require(admin=True)
+    if not user:
+        return
+    if not handler.check_csrf(user):
+        return
+    with handler.store as store:
+        result = wazuh.send_test(store)
+        store.audit(user["username"], "wazuh.test", "ok" if result.get("ok") else "failed")
+    return handler.send_json(result, 200 if result.get("ok") else 400)
 
 
 def api_user_create(handler: Handler) -> None:
@@ -2374,6 +2465,7 @@ GET_ROUTES: Dict[str, Callable[[Handler], None]] = {
     "/api/monitor": api_monitor,
     "/api/web-logs": api_web_logs,
     "/api/cloudflare": api_cloudflare,
+    "/api/settings/quic": api_quic_status,
     "/api/bans": api_bans,
     "/api/feeds": api_feeds,
     "/api/feeds/guard": api_feed_guard,
@@ -2465,6 +2557,9 @@ POST_ROUTES: Dict[str, Callable[[Handler], None]] = {
     "/api/agent/settings": api_agent_settings,
     "/api/allowlist": api_allowlist_save,
     "/api/settings": api_settings,
+    "/api/settings/quic": api_quic_change,
+    "/api/telegram/test": api_telegram_test,
+    "/api/wazuh/test": api_wazuh_test,
     "/api/activity/control": api_activity_control,
     "/api/firewall/network": api_network_update,
     "/api/firewall/rules/add": api_firewall_rules_add,
@@ -2529,6 +2624,16 @@ def response_loop(db_path: Path, interval: int = 3) -> None:
             with Store(db_path) as store:store.set_setting("response_worker_error",type(exc).__name__)
         RESPONSE_WAKE.wait(.25 if more else interval)
 
+
+def quic_policy_loop(db_path: Path, interval: int = 10) -> None:
+    from . import quic
+    while True:
+        try:
+            with Store(db_path) as store: quic.reconcile(store)
+        except Exception:
+            # Do not stop ingestion or the web console if the firewall is unavailable.
+            print('[quic] protocol policy could not be reconciled', flush=True)
+        time.sleep(interval)
 
 def activity_loop(db_path: Path, interval: int = 5) -> None:
     while True:
@@ -2664,8 +2769,10 @@ def serve(host: str = "127.0.0.1", port: int = 8787, db_path: Optional[Path] = N
         threading.Thread(target=response_loop, args=(db_path,), daemon=True).start()
         threading.Thread(target=coordination_loop, args=(db_path,), daemon=True).start()
         threading.Thread(target=activity_loop, args=(db_path,), daemon=True).start()
+        threading.Thread(target=quic_policy_loop, args=(db_path,), daemon=True).start()
         threading.Thread(target=cloudflare_loop, args=(db_path,), daemon=True).start()
         threading.Thread(target=feed_guard_loop, args=(db_path,), daemon=True).start()
+        threading.Thread(target=wazuh.heartbeat_loop, args=(db_path,), daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

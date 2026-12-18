@@ -1,76 +1,70 @@
-<!-- Nitro Wazuh rules.
-     Place in /var/ossec/etc/rules/ or include via ossec.conf. -->
+<!-- Nitro Wazuh rules for events written by Nitro to
+     /var/log/nitro/wazuh-events.jsonl (one JSON object per line).
+
+     Install on the Wazuh manager:
+       /var/ossec/etc/rules/nitro_rules.xml
+     then restart the manager: systemctl restart wazuh-manager
+
+     Wazuh's built-in JSON decoder parses each line, so no custom decoder
+     is needed.  Nitro writes only high/critical alerts plus a status event
+     every minute with hostname and uptime. -->
 <group name="nitro,">
 
-  <rule id="100100" level="3">
-    <decoded_as>nitro-json</decoded_as>
-    <description>Nitro security event</description>
+  <rule id="100200" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="nitro_schema">1.0</field>
+    <description>Nitro event from $(nitro_hostname)</description>
+  </rule>
+
+  <rule id="100201" level="12">
+    <if_sid>100200</if_sid>
+    <field name="nitro_event_type">alert</field>
+    <field name="nitro_severity">critical</field>
+    <description>Nitro critical: $(nitro_attack) ($(nitro_attack_code)) from $(nitro_srcip) on $(nitro_hostname) - $(nitro_action)</description>
     <mitre>
       <id>T1190</id>
     </mitre>
   </rule>
 
-  <rule id="100101" level="12">
-    <if_sid>100100</if_sid>
-    <field name="rule.level">12</field>
-    <description>Nitro critical severity event</description>
+  <rule id="100202" level="8">
+    <if_sid>100200</if_sid>
+    <field name="nitro_event_type">alert</field>
+    <field name="nitro_severity">high</field>
+    <description>Nitro high: $(nitro_attack) ($(nitro_attack_code)) from $(nitro_srcip) on $(nitro_hostname) - $(nitro_action)</description>
     <mitre>
       <id>T1190</id>
     </mitre>
   </rule>
 
-  <rule id="100102" level="8">
-    <if_sid>100100</if_sid>
-    <field name="rule.level">8</field>
-    <description>Nitro high severity event</description>
+  <rule id="100203" level="10">
+    <if_sid>100202</if_sid>
+    <field name="nitro_action">blocked</field>
+    <description>Nitro blocked a high attack from $(nitro_srcip) on $(nitro_hostname)</description>
   </rule>
 
-  <rule id="100103" level="5">
-    <if_sid>100100</if_sid>
-    <field name="rule.level">5</field>
-    <description>Nitro medium severity event</description>
+  <rule id="100204" level="10">
+    <if_sid>100202</if_sid>
+    <field name="nitro_action">banned</field>
+    <description>Nitro banned $(nitro_srcip) after a high attack on $(nitro_hostname)</description>
   </rule>
 
-  <rule id="100104" level="10">
-    <if_sid>100100</if_sid>
-    <match>WEB-SQLI</match>
-    <description>Nitro SQL injection detected</description>
-    <mitre>
-      <id>T1190</id>
-    </mitre>
+  <rule id="100205" level="4" frequency="3" timeframe="120">
+    <if_matched_sid>100201</if_matched_sid>
+    <same_field>nitro_srcip</same_field>
+    <description>Nitro repeated critical alerts from $(nitro_srcip) on $(nitro_hostname)</description>
   </rule>
 
-  <rule id="100105" level="10">
-    <if_sid>100100</if_sid>
-    <match>WEB-RCE</match>
-    <description>Nitro remote code execution detected</description>
-    <mitre>
-      <id>T1059</id>
-    </mitre>
+  <rule id="100210" level="3">
+    <if_sid>100200</if_sid>
+    <field name="nitro_event_type">status</field>
+    <description>Nitro host status: $(nitro_hostname) uptime $(nitro_uptime)</description>
+    <options>no_full_log</options>
   </rule>
 
-  <rule id="100106" level="8">
-    <if_sid>100100</if_sid>
-    <match>WEB-XSS</match>
-    <description>Nitro cross-site scripting detected</description>
-    <mitre>
-      <id>T1059.007</id>
-    </mitre>
-  </rule>
-
-  <rule id="100107" level="8">
-    <if_sid>100100</if_sid>
-    <match>AUTH-SSH-FAIL</match>
-    <description>Nitro SSH brute force detected</description>
-    <mitre>
-      <id>T1110</id>
-    </mitre>
-  </rule>
-
-  <rule id="100108" level="3">
-    <if_sid>100100</if_sid>
-    <match>WEB-SCANNER</match>
-    <description>Nitro vulnerability scanner detected</description>
+  <rule id="100220" level="8">
+    <if_sid>100200</if_sid>
+    <field name="nitro_event_type">test</field>
+    <description>Nitro Wazuh test event from $(nitro_hostname) uptime $(nitro_uptime)</description>
   </rule>
 
 </group>

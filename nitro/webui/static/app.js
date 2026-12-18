@@ -699,7 +699,7 @@ function renderMonitorChart(chart){
   const focus=document.body.classList.contains('chart-focus-open');
   const W=focus?Math.max(320,Math.round(box.clientWidth||window.innerWidth||840)):840;
   const H=focus?Math.max(280,Math.min(680,Math.round((window.innerHeight||700)-400))):280;
-  const sig=chart.start+'|'+chart.end+'|'+chart.bucket+'|'+pts.map(p=>p.n+':'+p.h+':'+p.k).join(',')+'|'+chart.total+'|'+W+'x'+H;
+  const sig=chart.start+'|'+chart.end+'|'+chart.bucket+'|'+pts.map(p=>p.n+':'+p.h+':'+(p.c||0)+':'+(p.m||0)+':'+(p.l||0)+':'+(p.i||0)+':'+p.k).join(',')+'|'+chart.total+'|'+W+'x'+H;
   if(box.dataset.sig===sig) return;
   box.dataset.sig=sig;
   const padL=54,padR=18,padT=40,padB=46;
@@ -710,8 +710,11 @@ function renderMonitorChart(chart){
   const y=v=>padT+plotH-(Math.min(v,top)/top)*plotH;
   const totalPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p.n).toFixed(1)}`).join(' ');
   const areaPath=`M${x(0).toFixed(1)} ${y(0).toFixed(1)} `+pts.map((p,i)=>`L${x(i).toFixed(1)} ${y(p.n).toFixed(1)}`).join(' ')+` L${x(pts.length-1).toFixed(1)} ${y(0).toFixed(1)} Z`;
-  const highPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p.h).toFixed(1)}`).join(' ');
-  const blockPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p.k).toFixed(1)}`).join(' ');
+  const critOf=p=>p.c||0, highOf=p=>Math.max(0,(p.h||0)-(p.c||0));
+  const linePath=key=>pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(p[key]||0).toFixed(1)}`).join(' ');
+  const critPath=linePath('c'), highPath=pts.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)} ${y(highOf(p)).toFixed(1)}`).join(' ');
+  const medPath=linePath('m'), lowPath=linePath('l'), infoPath=linePath('i');
+  const blockPath=linePath('k');
   let grid='';
   for(let i=0;i<=4;i++){
     const v=Math.round(top*i/4),gy=y(v);
@@ -728,7 +731,7 @@ function renderMonitorChart(chart){
     const idx=pts.findIndex(p=>p.t===chart.peak.t);
     if(idx>=0){
       const px=x(idx),py=y(pts[idx].n);
-      const lw=214,lh=38;
+      const lw=310,lh=38;
       const lx=Math.min(Math.max(px-lw/2,padL),W-padR-lw);
       const above=py-padT>lh+18;
       const ly=above?py-lh-18:py+16;
@@ -736,7 +739,7 @@ function renderMonitorChart(chart){
         `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5" class="chart-peak-dot"/>`+
         `<g class="chart-callout"><rect x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" width="${lw}" height="${lh}" rx="9"/>`+
         `<text x="${(lx+lw/2).toFixed(1)}" y="${(ly+16).toFixed(1)}" text-anchor="middle" class="chart-callout-title">Peak · ${esc(chartStamp(chart.peak.t,chart.bucket))}</text>`+
-        `<text x="${(lx+lw/2).toFixed(1)}" y="${(ly+30).toFixed(1)}" text-anchor="middle" class="chart-callout-sub">event ${esc(chart.peak.n)} · high ${esc(chart.peak.h)} · block ${esc(chart.peak.k)}</text></g>`;
+        `<text x="${(lx+lw/2).toFixed(1)}" y="${(ly+30).toFixed(1)}" text-anchor="middle" class="chart-callout-sub">event ${esc(chart.peak.n)} · crit ${esc(chart.peak.c||0)} · high ${esc(Math.max(0,(chart.peak.h||0)-(chart.peak.c||0)))} · med ${esc(chart.peak.m||0)} · low ${esc(chart.peak.l||0)} · info ${esc(chart.peak.i||0)} · block ${esc(chart.peak.k)}</text></g>`;
     }
   }
   let hover='';
@@ -744,30 +747,38 @@ function renderMonitorChart(chart){
   pts.forEach((p,i)=>{
     const hx=Math.max(padL, x(i)-step/2), hw=Math.min(step, W-padR-hx);
     hover+=`<rect x="${hx.toFixed(1)}" y="${padT}" width="${Math.max(1,hw).toFixed(1)}" height="${plotH}" class="chart-hover">`+
-      `<title>${esc(chartWhen(p.t))} · event ${p.n} · high ${p.h} · block ${p.k}</title></rect>`;
+      `<title>${esc(chartWhen(p.t))} · event ${p.n} · critical ${critOf(p)} · high ${highOf(p)} · medium ${p.m||0} · low ${p.l||0} · info ${p.i||0} · block ${p.k}</title></rect>`;
   });
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" class="monitor-chart-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Event count per ${esc(chart.bucket)} seconds">`+
-    '<defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2563eb" stop-opacity=".42"/><stop offset="1" stop-color="#2563eb" stop-opacity="0"/></linearGradient></defs>'+
+    '<defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f172a" stop-opacity=".18"/><stop offset="1" stop-color="#0f172a" stop-opacity="0"/></linearGradient></defs>'+
     grid+
     `<text x="${padL}" y="16" class="chart-axis">Event count</text>`+
     `<text x="${W-padR}" y="16" class="chart-axis" text-anchor="end">Time · Asia/Yangon</text>`+
     `<path d="${areaPath}" fill="url(#chartFill)" stroke="none"/>`+
     hover+
     `<path d="${totalPath}" class="chart-line-total" fill="none"/>`+
+    `<path d="${critPath}" class="chart-line-critical" fill="none"/>`+
     `<path d="${highPath}" class="chart-line-high" fill="none"/>`+
+    `<path d="${medPath}" class="chart-line-medium" fill="none"/>`+
+    `<path d="${lowPath}" class="chart-line-low" fill="none"/>`+
+    `<path d="${infoPath}" class="chart-line-info" fill="none"/>`+
     (chart.blocked?`<path d="${blockPath}" class="chart-line-block" fill="none"/>`:'')+
     peak+xaxis+'</svg>';
   const stats=$('#monitor-chart-stats');
   if(stats) stats.innerHTML=
     `<div class="chart-stat"><span>Total events</span><strong>${esc(chart.total)}</strong></div>`+
-    `<div class="chart-stat"><span>high + critical</span><strong class="red">${esc(chart.high)}</strong></div>`+
-    `<div class="chart-stat"><span>block/ban</span><strong class="amber">${esc(chart.blocked)}</strong></div>`+
+    `<div class="chart-stat"><span>critical</span><strong class="red">${esc(chart.critical??0)}</strong></div>`+
+    `<div class="chart-stat"><span>high</span><strong class="amber">${esc((chart.high||0)-(chart.critical||0))}</strong></div>`+
+    `<div class="chart-stat"><span>medium</span><strong class="violet">${esc(chart.medium??0)}</strong></div>`+
+    `<div class="chart-stat"><span>low</span><strong class="blue">${esc(chart.low??0)}</strong></div>`+
+    `<div class="chart-stat"><span>info</span><strong>${esc(chart.info??0)}</strong></div>`+
+    `<div class="chart-stat"><span>block/ban</span><strong class="green">${esc(chart.blocked)}</strong></div>`+
     `<div class="chart-stat"><span>Peak time</span><strong>${chart.peak&&chart.total?esc(chartStamp(chart.peak.t,chart.bucket)):'—'}</strong></div>`;
   const range=$('#monitor-chart-range');
   if(range) range.textContent=`${chartRangeStamp(chart.start)} → ${chartRangeStamp(chart.end)} · bucket ${Math.round(chart.bucket/60)} minutes`;
   const note=$('#monitor-chart-note');
   if(note) note.textContent=chart.peak&&chart.total
-    ? `${chartWhen(chart.peak.t)} peak events at ${chart.peak.n} events (high: ${chart.peak.h}, block/ban ${chart.peak.k}). ${chart.note||''}`
+    ? `${chartWhen(chart.peak.t)} peak events at ${chart.peak.n} events (critical: ${chart.peak.c||0}, high: ${Math.max(0,(chart.peak.h||0)-(chart.peak.c||0))}, medium: ${chart.peak.m||0}, low: ${chart.peak.l||0}, info: ${chart.peak.i||0}, block/ban ${chart.peak.k}). ${chart.note||''}`
     : (chart.note||'');
 }
 
@@ -955,7 +966,7 @@ function viewOverview() {
       ${[['ov-events','Recorded events','pulse','blue'],['ov-ips','Source IPs','sources','violet'],['ov-high','High + critical','attacks','rose'],['ov-blocked','Active blocked IPs','lock','teal']].map(([id,label,icon,color])=>`<article class="card kpi metric-${color}"><div class="metric-top"><span class="label">${label}</span>${glyph(icon)}</div><div class="value" id="${id}">—</div><div class="note" id="${id}-note">Waiting for telemetry</div></article>`).join('')}
     </div>
     <div class="overview-charts">
-      <section class="card monitor-chart-card" id="overview-chart-card"><div class="section-heading chart-heading"><div><h3>${glyph('pulse')} Activity over time</h3><p class="muted small">Recorded events in the selected period</p></div><button class="btn small" id="overview-chart-fullscreen" type="button" aria-expanded="false">${glyph('expand')}<span>Expand</span></button></div><div class="legend"><span><i class="sw"></i>All events</span><span><i class="sw red"></i>High + critical</span><span><i class="sw amber"></i>Block / ban logs</span></div><div id="monitor-chart" class="monitor-chart"></div><p id="monitor-chart-range" class="muted small"></p><p class="muted small">Logs count recorded actions, including repeated actions for one IP. They are different from active firewall rules.</p></section>
+      <section class="card monitor-chart-card" id="overview-chart-card"><div class="section-heading chart-heading"><div><h3>${glyph('pulse')} Activity over time</h3><p class="muted small">Recorded events in the selected period</p></div><button class="btn small" id="overview-chart-fullscreen" type="button" aria-expanded="false">${glyph('expand')}<span>Expand</span></button></div><div class="legend"><span><i class="sw"></i>All events</span><span><i class="sw red"></i>Critical</span><span><i class="sw amber"></i>High</span><span><i class="sw purple"></i>Medium</span><span><i class="sw blue"></i>Low</span><span><i class="sw gray"></i>Info</span><span><i class="sw green"></i>Block / ban logs</span></div><div id="monitor-chart" class="monitor-chart"></div><p id="monitor-chart-range" class="muted small"></p><p class="muted small">Logs count recorded actions, including repeated actions for one IP. They are different from active firewall rules.</p></section>
       <section class="card"><div class="section-heading"><h3>${glyph('layers')} Severity mix</h3><span class="chip">Selected period</span></div><div id="overview-severity" class="severity-chart"><p class="muted">Waiting for events…</p></div><p class="muted small">Severity describes the indicator, not proof of a successful intrusion.</p></section>
     </div>
     <div class="grid two"><section class="card"><div class="section-heading"><h3>${glyph('attacks')} Attack types</h3><a href="#attacks" class="text-link">Inspect evidence ↗</a></div><div id="ov-attack-types"></div></section><section class="card"><div class="section-heading"><h3>${glyph('layers')} Defense layers</h3><a href="#monitor" class="text-link">Open live defense ↗</a></div><div id="overview-layers"></div><p class="muted small">Blue = all observations · teal = recorded block/ban actions. Empty counts do not establish that a layer is active.</p></section></div>
@@ -2679,6 +2690,7 @@ function viewSettings() {
   const f = state.flags;
   const vt = f.vt ? 'Saved. Leave empty to keep it.' : 'Paste your VirusTotal API key.';
   $('#view').innerHTML = `
+    <section class="card protocol-card" aria-labelledby="quic-title"><div class="section-heading"><div><h3 id="quic-title">${glyph('firewall')} QUIC / HTTP/3 · VPS</h3><p class="muted small">Control incoming UDP traffic on port 443 of this server.</p></div><span class="chip" id="quic-state">Not checked</span></div><p>HTTP/3 uses QUIC over UDP. Blocking UDP/443 prevents direct HTTP/3 connections on the standard HTTPS port. Normal HTTPS over TCP/443 and SSH continue to use their existing rules.</p><div class="protocol-controls"><label>Incoming UDP/443<select id="quic-value" disabled><option value="block">Block · disable direct HTTP/3</option><option value="allow">Remove Nitro block</option></select></label><button class="btn primary" id="quic-save" type="button" disabled>Apply to VPS</button><button class="btn" id="quic-refresh" type="button">Refresh status</button></div><div id="quic-families" class="protocol-families"></div><p id="quic-result" class="muted small" role="status" aria-live="polite">Checking IPv4 and IPv6 rules…</p><p class="muted small">Scope: this VPS only. Cloudflare settings, forwarded traffic and outgoing UDP are unchanged. UDP/443 services other than HTTP/3 are also affected. Removing this rule does not override other firewall blocks or enable an HTTP/3 server.</p><p class="muted small">The saved policy is restored when Nitro starts and checked every 10 seconds. A firewall reload can briefly remove the rule until the next check; Nitro must be running. Global dry run previews changes and pauses restoration.</p></section>
     <div class="card"><h3>Live monitoring sources</h3>
       <p class="muted small">Default system logs are discovered automatically. Add custom firewall or WAF logs, one absolute path per line inside /var/log.</p>
       <label>Additional log paths<textarea id="set-monitor-paths" rows="3" placeholder="/var/log/nginx/site-error.log">${esc(f.monitor_log_paths || '')}</textarea></label>
@@ -2724,6 +2736,53 @@ function viewSettings() {
           <p class="muted small">${f.ai ? 'A key is saved. ' : ''}Without a key the console uses the offline adviser.</p></div>
       </div>
     </div>
+    <div class="card"><h3>Telegram alerts</h3>
+      <p class="muted small">Send a clear alert to Telegram when Nitro blocks or bans a high or critical attack. Each alert shows date and time, source, destination, target, behavior, attack URL, attack log, MITRE ATT&CK method and evidence.</p>
+      <div class="grid two">
+        <div>
+          <label><input type="checkbox" id="set-telegram-on" ${f.telegram_enabled ? 'checked' : ''}> Send automatic alerts</label>
+          <label>Bot token <input id="set-telegram-token" type="password" placeholder="${esc(f.telegram_token ? 'Saved. Leave empty to keep it.' : 'Bot token from @BotFather')}"></label>
+          <label>Telegram chat IDs (one per line or comma separated)<textarea id="set-telegram-chats" rows="3" placeholder="-1001234567890&#10;@yourgroup">${esc(f.telegram_chat_ids || '')}</textarea></label>
+          <label>Minimum severity
+            <select id="set-telegram-severity">
+              <option value="high" ${f.telegram_min_severity !== 'critical' ? 'selected' : ''}>High and critical</option>
+              <option value="critical" ${f.telegram_min_severity === 'critical' ? 'selected' : ''}>Critical only</option>
+            </select></label>
+          <button class="btn primary" data-action="save-telegram">Save Telegram settings</button>
+          ${f.telegram_token ? '<button class="btn" data-action="clear-telegram">Remove saved token</button>' : ''}
+          <button class="btn" data-action="test-telegram">Send test message</button>
+          <span class="muted small" data-busy="telegram" hidden>Saving…</span>
+        </div>
+        <div>
+          <p class="muted small">Create a bot with @BotFather, then add the bot to each group. Use a group chat ID (starts with -100...) or a public @channel name. Alerts are plain text and include attack evidence, so send them only to private trusted chats.</p>
+          ${f.telegram_last_error ? `<p class="error small">Last Telegram error: ${esc(f.telegram_last_error)}</p>` : ''}
+          ${f.telegram_last_ok ? `<p class="muted small">Last message sent: ${esc(when(Number(f.telegram_last_ok)))}</p>` : ''}
+        </div>
+      </div>
+    </div>
+    <div class="card"><h3>Wazuh SIEM</h3>
+      <p class="muted small">Write high and critical attack logs and evidence as JSON lines for the Wazuh agent. Each alert includes the Nitro hostname and uptime. A status event is written every minute so Wazuh always shows the current hostname and uptime.</p>
+      <div class="grid two">
+        <div>
+          <label><input type="checkbox" id="set-wazuh-on" ${f.wazuh_enabled ? 'checked' : ''}> Send high/critical events to Wazuh</label>
+          <label>Minimum severity
+            <select id="set-wazuh-severity">
+              <option value="high" ${f.wazuh_min_severity !== 'critical' ? 'selected' : ''}>High and critical</option>
+              <option value="critical" ${f.wazuh_min_severity === 'critical' ? 'selected' : ''}>Critical only</option>
+            </select></label>
+          <label>Wazuh events file (JSON lines) <input id="set-wazuh-file" value="${esc(f.wazuh_events_file || '/var/log/nitro/wazuh-events.jsonl')}"></label>
+          <button class="btn primary" data-action="save-wazuh">Save Wazuh settings</button>
+          <button class="btn" data-action="test-wazuh">Send test event</button>
+          <span class="muted small" data-busy="wazuh" hidden>Saving…</span>
+        </div>
+        <div>
+          <p class="muted small">On this host, configure the Wazuh agent to read this file with log_format json. Add deploy/wazuh-rules.xml to the Wazuh manager rules.</p>
+          <p class="muted small">Nitro host: <strong>${esc(f.wazuh_hostname || '')}</strong> · Uptime: ${esc(f.wazuh_uptime || '—')}</p>
+          ${f.wazuh_last_error ? `<p class="error small">Last Wazuh error: ${esc(f.wazuh_last_error)}</p>` : ''}
+          ${f.wazuh_last_ok ? `<p class="muted small">Last event written: ${esc(when(Number(f.wazuh_last_ok)))}</p>` : ''}
+        </div>
+      </div>
+    </div>
     <div class="card"><h3>Your password</h3>
       <div class="grid two">
         <div><label>Current password <input id="cp-current" type="password"></label>
@@ -2735,6 +2794,36 @@ function viewSettings() {
       </div>
     </div>`;
   $('#view').insertAdjacentHTML('afterbegin','<section class="card"><h3>Permanent allowlist</h3><p>Manage trusted IPs across NitroBan, NitroWAF, UFW/iptables/firewalld and Suricata. Add one address or comma-separated entries and inspect each layer’s status.</p><a class="btn primary" href="#allowlist">Open allowlist</a></section>');
+  $('#quic-refresh').onclick=()=>loadQuicSettings();
+  $('#quic-save').onclick=async()=>{
+    const blocked=$('#quic-value').value==='block';
+    if(!confirm(blocked?'Block inbound UDP/443 on this VPS for IPv4 and enabled IPv6? TCP HTTPS and SSH are unchanged.':'Remove only Nitro’s UDP/443 block? Other firewall policies remain in effect.'))return;
+    const epoch=routeEpoch;$('#quic-save').disabled=true;$('#quic-refresh').disabled=true;$('#quic-value').disabled=true;
+    $('#quic-result').textContent='Applying and verifying firewall rules…';
+    try{const data=await api('/api/settings/quic',{method:'POST',body:{blocked}});if(epoch===routeEpoch)paintQuicSettings(data);}
+    catch(error){if(epoch===routeEpoch){$('#quic-state').textContent='Not verified';$('#quic-result').textContent=error.message+' Refresh status before retrying.';}}
+    finally{if(epoch===routeEpoch&&$('#quic-refresh'))$('#quic-refresh').disabled=false;}
+  };
+  if(state.user?.admin)loadQuicSettings();
+  else{$('#quic-result').textContent='An administrator account is required to inspect or change firewall policy.';$('#quic-refresh').disabled=true;}
+
+}
+
+function paintQuicSettings(data){
+ const select=$('#quic-value'),button=$('#quic-save');if(!select)return;
+ select.disabled=!data.available;button.disabled=!data.available;
+ select.value=data.desired_blocked?'block':'allow';
+ const mismatch=(data.families||[]).some(r=>(data.desired_blocked?!r.blocked:r.present)||r.error);
+ $('#quic-state').textContent=!data.available?'Unavailable':data.blocked?'UDP/443 blocked':mismatch?'Check rule status':'No Nitro block';
+ $('#quic-families').innerHTML=(data.families||[]).map(r=>`<span class="chip">${esc(r.family)} · ${r.error?'Unavailable':r.blocked?'Block verified first':r.present?'Rule not first · needs repair':'No Nitro block'}</span>`).join('');
+ $('#quic-result').textContent=data.note||((data.available?'Native rule check completed. ':'')+(data.errors||[]).join(' ')+(data.last_error?' Last restoration error: '+data.last_error:'')+(data.dry_run?' Dry run: no changes will be applied.':'')+(mismatch?' Saved policy differs from native rules. Refresh or apply to reconcile.':''));
+}
+async function loadQuicSettings(){
+ const refresh=$('#quic-refresh');if(!refresh)return;const epoch=routeEpoch;refresh.disabled=true;
+ $('#quic-save').disabled=true;$('#quic-value').disabled=true;$('#quic-state').textContent='Checking…';
+ try{const data=await api('/api/settings/quic');if(epoch===routeEpoch)paintQuicSettings(data);}
+ catch(error){if(error.name!=='AbortError'&&epoch===routeEpoch){$('#quic-state').textContent='Unavailable';$('#quic-result').textContent=error.message;}}
+ finally{if(epoch===routeEpoch&&$('#quic-refresh'))$('#quic-refresh').disabled=false;}
 }
 
 /* One save path for /api/settings and /api/agent/settings. Between
@@ -2784,6 +2873,8 @@ async function postSettings(body, done, redraw) {
    all-empty body posts nothing. There is no blur save on these fields:
    a half-typed key must not be stored. */
 const extraSaved = { vt: null, ai: null };
+let telegramSaved = null;
+let wazuhSaved = null;
 /* The card redraws only after the reply, so the buttons look unchanged
    while the request runs. Show 'Saving…' in the card until then. */
 function setKeyBusy(kind, on) {
@@ -2939,6 +3030,41 @@ document.addEventListener('click', async (ev) => {
       { vt_api_key: '', vt_api_key_clear: true }, 'VirusTotal');
     else if (action === 'clear-ai') await clearKey('ai',
       { ai_api_key: '', ai_api_key_clear: true }, 'AI');
+    else if (action === 'save-telegram') await enqueueSave(async () => {
+      const tgBody = {
+        telegram_enabled: !!($('#set-telegram-on') || {}).checked,
+        telegram_min_severity: ($('#set-telegram-severity') || {}).value || 'high',
+        telegram_chat_ids: (($('#set-telegram-chats') || {}).value || '').trim(),
+        telegram_bot_token: (($('#set-telegram-token') || {}).value || '').trim() };
+      if (JSON.stringify(tgBody) === JSON.stringify(telegramSaved)) return;
+      setKeyBusy('telegram', true);
+      if (await postSettings(tgBody, 'Telegram settings saved.')) telegramSaved = tgBody;
+      setKeyBusy('telegram', false);
+    });
+    else if (action === 'clear-telegram') await clearKey('telegram',
+      { telegram_bot_token: '', telegram_bot_token_clear: true }, 'Telegram bot');
+    else if (action === 'test-telegram') {
+      toast('Sending test message…');
+      const data = await api('/api/telegram/test', { method: 'POST', body: {} });
+      toast(data.message || 'Test message sent.');
+      if (state.tab === 'settings') await refresh();
+    }
+    else if (action === 'save-wazuh') await enqueueSave(async () => {
+      const wzBody = {
+        wazuh_enabled: !!($('#set-wazuh-on') || {}).checked,
+        wazuh_min_severity: ($('#set-wazuh-severity') || {}).value || 'high',
+        wazuh_events_file: (($('#set-wazuh-file') || {}).value || '').trim() };
+      if (JSON.stringify(wzBody) === JSON.stringify(wazuhSaved)) return;
+      setKeyBusy('wazuh', true);
+      if (await postSettings(wzBody, 'Wazuh settings saved.')) wazuhSaved = wzBody;
+      setKeyBusy('wazuh', false);
+    });
+    else if (action === 'test-wazuh') {
+      toast('Writing Wazuh test event…');
+      const data = await api('/api/wazuh/test', { method: 'POST', body: {} });
+      toast(data.message || 'Wazuh test event written.');
+      if (state.tab === 'settings') await refresh();
+    }
     else if (action === 'change-pass') {
       const current = $('#cp-current').value;
       const next = $('#cp-new').value;
@@ -2987,6 +3113,33 @@ document.addEventListener('change', async (ev) => {
     if (ev.target.id !== 'ag-modsec') clearTimeout(agentSaveTimer);
     await agentSave();
   }
+  /* Telegram enabled auto-save on change */
+  if (ev.target.id === 'set-telegram-on') {
+    await enqueueSave(async () => {
+      const tgBody = { telegram_enabled: !!($('#set-telegram-on') || {}).checked };
+      if (tgBody.telegram_enabled === state.flags.telegram_enabled) return;
+      setKeyBusy('telegram', true);
+      if (await postSettings(tgBody, 'Telegram settings saved.', true)) {
+        state.flags = { ...state.flags, telegram_enabled: tgBody.telegram_enabled };
+        telegramSaved = { ...telegramSaved, telegram_enabled: tgBody.telegram_enabled };
+      }
+      setKeyBusy('telegram', false);
+    });
+  }
+  /* Wazuh enabled auto-save on change */
+  if (ev.target.id === 'set-wazuh-on') {
+    await enqueueSave(async () => {
+      const wzBody = { wazuh_enabled: !!($('#set-wazuh-on') || {}).checked };
+      if (wzBody.wazuh_enabled === state.flags.wazuh_enabled) return;
+      setKeyBusy('wazuh', true);
+      if (await postSettings(wzBody, 'Wazuh settings saved.', true)) {
+        state.flags = { ...state.flags, wazuh_enabled: wzBody.wazuh_enabled };
+        wazuhSaved = { ...wazuhSaved, wazuh_enabled: wzBody.wazuh_enabled };
+      }
+      setKeyBusy('wazuh', false);
+    });
+  }
+
 });
 
 /* render bar widths after the markup is in place (CSP blocks inline style) */

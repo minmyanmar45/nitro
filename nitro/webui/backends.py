@@ -17,6 +17,19 @@ def selected(store):
         pass
     return 'iptables' if shutil.which('iptables') else 'ufw'
 
+def _early_drop(ip):
+    """Best-effort DROP in Nitro's own INPUT chain, before UFW accepts ESTABLISHED."""
+    v6=':' in ip; table='ip6tables' if v6 else 'iptables'; chain='NITRO6' if v6 else 'NITRO'
+    if not (shutil.which(table) or shutil.which('iptables')):return False
+    try:
+        run([table,'-N',chain])
+        if run([table,'-C','INPUT','-j',chain]).returncode!=0:
+            run([table,'-I','INPUT','1','-j',chain])
+        if run([table,'-C',chain,'-s',ip,'-j','DROP']).returncode!=0:
+            if run([table,'-A',chain,'-s',ip,'-j','DROP']).returncode:return False
+        return run([table,'-C',chain,'-s',ip,'-j','DROP']).returncode==0
+    except (OSError,subprocess.SubprocessError):return False
+
 def lease(store,ip):
     row=store.db.execute('SELECT * FROM firewall_leases WHERE ip=?',(ip,)).fetchone()
     return dict(row) if row else None
@@ -73,6 +86,7 @@ def block(store,ip,reason,duration,source,actor,backend=None):
                 check=run(['ufw','status','numbered'])
                 applied=check.returncode==0 and any(config['marker'] in row['rule'] for row in control._parse_ufw_rules(check.stdout)['blocked'])
             if not applied:raise RuntimeError('Backend verification failed.')
+            if backend=='ufw':config['early_drop']=_early_drop(ip)
         except (OSError,RuntimeError,subprocess.SubprocessError) as exc:error=str(exc)
         # Retain ownership even on partial application, so cleanup can remove it.
         store.db.execute('INSERT OR REPLACE INTO firewall_leases(ip,backend,config,expires,created) VALUES(?,?,?,?,?)',(ip,backend,json.dumps(config),time.time()+duration*60,time.time()));store.db.commit()
@@ -103,6 +117,10 @@ def unblock(store,ip,actor):
             for command in commands:
                 p=run(command)
                 if p.returncode:raise RuntimeError(p.stderr or p.stdout)
+            if record['backend']=='ufw' and cfg.get('early_drop'):
+                if run(['iptables','-C','NITRO','-s',ip,'-j','DROP']).returncode==0:
+                    if run(['iptables','-D','NITRO','-s',ip,'-j','DROP']).returncode:
+                        raise RuntimeError('Cannot remove Nitro early drop rule; lease retained.')
             store.db.execute('DELETE FROM firewall_leases WHERE ip=?',(ip,));store.db.commit();store.remove_ban(ip)
             if actor not in ('coordinator','expiry','allowlist'):coordination.hold(store,ip,actor)
             store.audit(actor,'firewall.'+record['backend']+'.unblock',ip)

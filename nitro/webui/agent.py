@@ -600,6 +600,13 @@ def _cycle(store: Store, actor: str = "agent", force: bool = False) -> Dict[str,
                                            "commands": _predicted_commands(candidate, jail),
                                            "result": _small(result)}}
                     _record(store, decision)
+                    if decision.get("applied") and not decision.get("dry_run"):
+                        try:
+                            from . import telegram, wazuh
+                            telegram.agent_action(store, candidate, decision)
+                            wazuh.agent_action(store, candidate, decision)
+                        except Exception:  # noqa: BLE001 - alerts never break responses
+                            pass
                     decisions.append(decision)
                     acted.append(candidate["ip"])
                 else:
@@ -655,6 +662,13 @@ def _cycle(store: Store, actor: str = "agent", force: bool = False) -> Dict[str,
                         f"dry_run={decision['dry_run']} applied={decision['applied']} "
                         f"ok={decision['ok']}")
             _record(store, decision)
+            if decision.get("applied") and not decision.get("dry_run"):
+                try:
+                    from . import telegram, wazuh
+                    telegram.agent_action(store, candidate, decision)
+                    wazuh.agent_action(store, candidate, decision)
+                except Exception:  # noqa: BLE001 - alerts never break responses
+                    pass
             decisions.append(decision)
     clear_evaluate_cache(store)
     store.set_setting("agent_last_run", str(now))

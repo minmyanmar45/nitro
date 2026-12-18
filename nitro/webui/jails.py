@@ -14,10 +14,10 @@ CRS_REFS={f'suricata:{r[0]+offset}' for r in CRS_RULES for offset in (0,100)}
 
 DEFAULT_JAILS = {
     'nitro-ssh': {'maxretry': 5, 'findtime': 600, 'ports': 'ssh'},
-    'nitro-web': {'maxretry': 3, 'findtime': 600, 'ports': 'http,https'},
+    'nitro-web': {'maxretry': 1, 'findtime': 600, 'ports': 'http,https'},
     'nitro-brute': {'maxretry': 8, 'findtime': 600, 'ports': 'http,https'},
     'nitro-waf': {'maxretry': 1, 'findtime': 600, 'ports': 'http,https'},
-    'nitro-crs': {'maxretry': 2, 'findtime': 600, 'ports': 'http,https'},
+    'nitro-crs': {'maxretry': 1, 'findtime': 600, 'ports': 'http,https'},
     'nitro-flood': {'maxretry': 1, 'findtime': 60, 'ports': 'http,https'},
     'nitro-scan': {'maxretry': 1, 'findtime': 60, 'ports': 'http,https'},
 }
@@ -94,7 +94,7 @@ def jail_action(store, action, jail='', ip='', actor='system'):
         return {**base,'ok':True,'applied':True,'verified':False,'unchanged':True,'error':'Existing block belongs to another policy; no jail ownership claimed.'}
     times=(int(row['times_banned']) if row else 0)+1
     seconds=_incremental_bantime(banpolicy.minutes(store)*60,times)
-    reason='NitroWAF: blocked attack source' if jail=='nitro-waf' else f'Native jail {jail}: repeated failures'
+    reason=('NitroWAF: high or critical attack source' if jail in ('nitro-waf','nitro-web','nitro-crs') else f'Native jail {jail}: repeated failures')
     result=firewall.block(store,ip,reason,seconds//60,'nitro-jail',actor)
     applied=bool(result.get('ok') and result.get('applied') and not result.get('dry_run'))
     if applied:
