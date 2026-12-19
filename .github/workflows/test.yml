@@ -17,6 +17,7 @@ jobs:
             os: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        timeout-minutes: 3
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -49,6 +50,7 @@ jobs:
           - registry.access.redhat.com/ubi9/ubi:latest
     steps:
       - uses: actions/checkout@v4
+        timeout-minutes: 3
       - name: Verify package installation in a clean distro container
         env:
           IMAGE: ${{ matrix.image }}
