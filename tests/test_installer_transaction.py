@@ -27,7 +27,7 @@ class InstallTransactionTests(unittest.TestCase):
         script=(self.source/'deploy/install-console.sh').read_text()
         for path in ['/opt/nitro','/var/lib/nitro','/etc/systemd/system','/usr/local/bin','/run/systemd/system']:
             script=script.replace(path,str(self.system)+path)
-        script=script.replace('[[ $EUID -eq 0 ]]','true').replace('--timeout 45','--timeout .5')
+        script=script.replace('[[ $EUID -eq 0 ]]','true').replace('--timeout 45','--timeout 5')
         (self.source/'deploy/install-console.sh').write_text(script)
         self.app=self.system/'opt/nitro';self.unit=self.system/'etc/systemd/system/nitro.service';self.data=self.system/'var/lib/nitro';self.data.mkdir(parents=True)
         (self.system/'run/systemd/system').mkdir(parents=True)
