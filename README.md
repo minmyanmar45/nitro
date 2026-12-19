@@ -4,15 +4,17 @@ Nitro combines a Python security console, native timed IP bans, web application 
 
 ## One-click install
 
-Supported hosts: Ubuntu 22.04+, Debian 12+, RHEL/Rocky/AlmaLinux 8+, CentOS Stream 9+, Fedora and Amazon Linux 2023. The host must be booted with systemd and have `curl`, `tar` and `sha256sum`:
+Supported hosts: Ubuntu 22.04+, Debian 12+, RHEL/Rocky/AlmaLinux 8+, CentOS Stream 9+, Fedora and Amazon Linux 2023. The host must be booted with systemd. Start with `curl`; the root bootstrap installs missing download tools when `--yes` is supplied:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/minmyanmar45/nitro/main/nitro-install.sh | sudo bash -s -- --yes
 ```
 
-The script downloads the source over verified HTTPS. It auto-detects the OS, version, package manager and existing firewall/web server/sensor. It then installs the needed packages (Python, PyYAML, audit, routing, firewall tools), backs up an existing installation, and starts Nitro. Missing optional packages are skipped without stopping the install. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
+The script downloads the source over verified HTTPS. It auto-detects the OS, version, package manager and existing firewall/web server/sensor. It then installs the needed packages (Python, PyYAML, audit, routing, firewall tools), backs up an existing installation, and verifies the login page and API after starting Nitro. Missing optional packages are skipped without stopping the install. It does not automatically enable another firewall or overwrite existing users, policy, TLS drop-ins or sensor mode.
 
-Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). Set `NITRO_VERSION=v0.8.5` to install a release tag instead of `main`.
+Preview the plan without changes by replacing `--yes` with `--dry-run` (sudo is unnecessary for a preview). The standalone bootstrap pins **v0.8.6** by default. Set `NITRO_VERSION=main` to explicitly follow the development branch, or select another release tag/full commit.
+
+Check existing dependencies without changes using `bash nitro-install.sh --yes --dependencies-only --no-packages --no-firewall`. Container CI installs dependencies on the supported distro families; it does not replace booted-host service/firewall testing.
 
 New installations listen on **127.0.0.1:9090**, with response dry run enabled. Connect through an SSH forward, or use an HTTPS reverse proxy:
 

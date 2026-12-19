@@ -26,3 +26,35 @@ jobs:
       - run: node --check nitro/webui/static/firewall-workspace.js
       - run: bash -n nitro-install.sh deploy/install-console.sh nitro-agent-install.sh
       - run: bash deploy/build-deb.sh
+  distro-dependencies:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - ubuntu:26.04
+          - debian:12
+          - debian:13
+          - rockylinux:8
+          - rockylinux:9
+          - quay.io/centos/centos:stream9
+          - quay.io/centos/centos:stream10
+          - fedora:latest
+          - amazonlinux:2023
+          - registry.access.redhat.com/ubi8/ubi:latest
+          - registry.access.redhat.com/ubi9/ubi:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify package installation in a clean distro container
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src --entrypoint bash "$IMAGE" -lc '
+            bash nitro-install.sh --dry-run --no-firewall
+            bash nitro-install.sh --yes --dependencies-only --no-firewall
+            bash nitro-install.sh --yes --dependencies-only --no-packages --no-firewall
+          '

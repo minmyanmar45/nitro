@@ -12,7 +12,7 @@ PORT="${NITRO_PORT:-9090}"
 LAN_SOURCE="${NITRO_LAN_SOURCE:-}"
 TLS_CERT="${NITRO_TLS_CERT:-}"
 TLS_KEY="${NITRO_TLS_KEY:-}"
-DRY_RUN=0; YES=0; DO_PACKAGES=1; DO_FIREWALL=1
+DRY_RUN=0; YES=0; DO_PACKAGES=1; DO_FIREWALL=1; DEPS_ONLY=0
 SENSOR=unchanged; INLINE_PORTS=80,443,8080,8443; REPLACE_VENDOR=0
 usage() {
  cat <<'EOF'
@@ -20,6 +20,7 @@ Nitro installer (run beside nitro/, deploy/ and config/)
   --dry-run           Print the plan without changes (no root required)
   --yes, -y           Install without the APPLY prompt
   --no-packages       Never run a package manager
+  --dependencies-only Install/check dependencies only; no service manager required
   --no-firewall       Never change or start a firewall
   --host ADDRESS      New install bind address (default 127.0.0.1)
   --port PORT         New install port (default 9090)
@@ -35,6 +36,7 @@ while (($#)); do
  case "$1" in
   --dry-run) DRY_RUN=1;; --yes|-y) YES=1;; --no-packages) DO_PACKAGES=0;;
   --no-firewall) DO_FIREWALL=0;; --host) HOST="${2:?Missing host}"; shift;;
+  --dependencies-only) DEPS_ONLY=1;;
   --port) PORT="${2:?Missing port}"; shift;; --lan-source) LAN_SOURCE="${2:?Missing network}"; shift;;
   --sensor) SENSOR="${2:?Missing sensor mode}"; shift;; --inline-ports) INLINE_PORTS="${2:?Missing ports}"; shift;;
   --replace-vendor) REPLACE_VENDOR=1;;
@@ -49,7 +51,7 @@ if ((DRY_RUN)) && [[ -n "${NITRO_TEST_OS_RELEASE:-}" ]]; then OS_RELEASE="$NITRO
 # Distro and package manager detection.
 DISTRO_ID="$(printf '%s' "${ID:-}" | tr '[:upper:]' '[:lower:]')"
 DISTRO_LIKE=" $(printf '%s' "${ID_LIKE:-}" | tr '[:upper:]' '[:lower:]') "
-major="${VERSION_ID%%.*}"
+major="${VERSION_ID:-}";major="${major%%.*}"
 FAMILY=''
 case "$DISTRO_ID" in
  ubuntu)
@@ -75,15 +77,15 @@ NEED_PM=0; ((DO_PACKAGES && !DRY_RUN)) && NEED_PM=1
 if [[ "$FAMILY" == debian ]]; then
  PM=apt
  if ((NEED_PM)) && ! command -v apt-get >/dev/null 2>&1; then echo 'apt-get was not found. Install apt or use a supported distribution.' >&2; exit 1; fi
- MANDATORY=(ca-certificates curl tar python3)
- OPTIONAL=(python3-yaml python3-venv python3-pip iproute2 iptables ipset auditd tzdata)
+ MANDATORY=(ca-certificates curl tar gzip coreutils gawk util-linux python3 tzdata)
+ OPTIONAL=(python3-yaml python3-venv python3-pip iproute2 iptables ipset auditd)
 else
  if command -v dnf >/dev/null 2>&1; then PM=dnf
  elif command -v yum >/dev/null 2>&1; then PM=yum
  elif ((NEED_PM)); then echo 'dnf/yum was not found. Install the package manager or use a supported distribution.' >&2; exit 1
  else PM=dnf; fi
- MANDATORY=(ca-certificates curl tar)
- OPTIONAL=(iproute iptables ipset audit tzdata)
+ MANDATORY=(ca-certificates curl tar gzip coreutils gawk util-linux tzdata)
+ OPTIONAL=(iproute iptables ipset audit)
  if [[ "$DISTRO_ID" == amzn ]]; then
   MANDATORY+=(python3 python3-pip); OPTIONAL+=(python3-pyyaml python3-yaml)
  elif [[ "$major" == 8 && "$DISTRO_ID" != fedora ]]; then
@@ -106,11 +108,11 @@ PYTHON="$(find_python || true)"
 printf 'Host: %s\n' "${PRETTY_NAME:-unknown}"
 printf 'Detected: ID=%s version=%s family=%s package-manager=%s\n' "${DISTRO_ID:-unknown}" "${VERSION_ID:-unknown}" "$FAMILY" "$PM"
 printf 'Runtime: %s\n' "${PYTHON:-install Python >=3.9}"
+[[ "$SENSOR" == unchanged || "$SENSOR" == passive || "$SENSOR" == inline ]] || { echo 'Sensor must be unchanged, passive or inline.' >&2;exit 2; }
+if [[ "$SENSOR" != unchanged ]]; then OPTIONAL+=(suricata);fi
 printf 'Required packages: %s\n' "${MANDATORY[*]}"
 printf 'Optional packages (best effort): %s\n' "${OPTIONAL[*]}"
 printf 'Firewall: active manager only; explicit source required\n'
-[[ "$SENSOR" == unchanged || "$SENSOR" == passive || "$SENSOR" == inline ]] || { echo 'Sensor must be unchanged, passive or inline.' >&2;exit 2; }
-if [[ "$SENSOR" != unchanged ]]; then OPTIONAL+=(suricata);fi
 if (( ! DO_FIREWALL )) && [[ "$SENSOR" != unchanged ]]; then echo '--no-firewall requires --sensor unchanged; changing sensor modes can change existing hooks.' >&2;exit 2;fi
 if [[ "$SENSOR" == inline ]]; then
  IFS=, read -ra ports <<< "$INLINE_PORTS"
@@ -128,14 +130,32 @@ echo 'Existing service states and firewall manager are preserved.'
 ((DO_PACKAGES)) || echo 'Package installation disabled, including optional packages.'
 ((DO_FIREWALL)) || echo 'All firewall changes disabled.'
 ((DRY_RUN)) && { echo 'Dry run: no changes made.'; exit 0; }
-[[ $EUID -eq 0 ]] || { echo 'Run with sudo.' >&2; exit 1; }
-command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] || { echo 'A booted systemd Linux host is required. This container/session has no service manager.' >&2;exit 1; }
+[[ $EUID -eq 0 ]] || ((DEPS_ONLY && ! DO_PACKAGES)) || { echo 'Run with sudo.' >&2; exit 1; }
+if ((! DEPS_ONLY)); then
+ command -v systemctl >/dev/null && [[ -d /run/systemd/system ]] || { echo 'A booted systemd Linux host is required. Use --dependencies-only for a container dependency check.' >&2;exit 1; }
+fi
 if (( ! YES )); then read -r -p 'Type APPLY to install Nitro: ' answer </dev/tty; [[ "$answer" == APPLY ]] || exit 1; fi
 pkg_install() {
  case "$PM" in
   apt) DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@";;
   dnf) dnf install -y --setopt=install_weak_deps=False "$@";;
   yum) yum install -y "$@";;
+ esac
+}
+pkg_present() {
+ # Minimal RPM images may provide curl via curl-minimal. Do not replace a
+ # working provider or erase unrelated packages merely to rename it.
+ if [[ "$1" == curl ]] && command -v curl >/dev/null 2>&1; then return 0;fi
+ if [[ "$1" == gawk ]] && command -v awk >/dev/null 2>&1; then return 0;fi
+ if [[ "$1" == util-linux ]] && command -v flock >/dev/null 2>&1; then return 0;fi
+ if [[ "$1" == coreutils ]]; then
+  local tool
+  for tool in sha256sum mktemp cp mv chmod mkdir install cut tr uname dirname; do command -v "$tool" >/dev/null 2>&1 || return 1;done
+  return 0
+ fi
+ case "$PM" in
+  apt) [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true)" == 'install ok installed' ]];;
+  *) rpm -q "$1" >/dev/null 2>&1;;
  esac
 }
 if ((DO_PACKAGES)); then
@@ -145,13 +165,16 @@ if ((DO_PACKAGES)); then
   dnf) dnf makecache -y >/dev/null 2>&1 || true;;
   yum) yum makecache -y >/dev/null 2>&1 || true;;
  esac
- echo "Installing required packages: ${MANDATORY[*]}"
- pkg_install "${MANDATORY[@]}" || {
+ REQUIRED_MISSING=()
+ for pkg in "${MANDATORY[@]}"; do pkg_present "$pkg" || REQUIRED_MISSING+=("$pkg");done
+ echo "Required packages missing: ${REQUIRED_MISSING[*]:-none}"
+ if ((${#REQUIRED_MISSING[@]})); then pkg_install "${REQUIRED_MISSING[@]}" || {
   echo "Required package installation failed. Enable the OS repositories and retry. On RHEL/Rocky/Alma/CentOS register the host first; on Amazon Linux check network access." >&2
   exit 1
- }
+ };fi
  for pkg in "${OPTIONAL[@]}"; do
-  if pkg_install "$pkg" >/dev/null 2>&1; then printf '  installed: %s\n' "$pkg"
+  if pkg_present "$pkg"; then printf '  present: %s\n' "$pkg"
+  elif pkg_install "$pkg" >/dev/null 2>&1; then printf '  installed: %s\n' "$pkg"
   else printf '  optional package skipped: %s\n' "$pkg"; fi
  done
 fi
@@ -162,13 +185,14 @@ RUNTIME_SITE=''
 if ! "$PYTHON" -c 'import yaml' >/dev/null 2>&1; then
  ((DO_PACKAGES)) || { echo 'PyYAML is missing for the chosen interpreter; --no-packages forbids installing it.' >&2;exit 1; }
  echo 'PyYAML is missing; preparing an isolated runtime.'
- rm -rf /opt/nitro-runtime
- if "$PYTHON" -m venv /opt/nitro-runtime >/dev/null 2>&1 && /opt/nitro-runtime/bin/python -m pip install --disable-pip-version-check 'PyYAML>=6.0,<7'; then
-  PYTHON=/opt/nitro-runtime/bin/python
+ # Never delete a runtime that an existing live unit may still be using.
+ install -d -m 755 /opt/nitro-runtimes
+ NEW_RUNTIME="$(mktemp -d /opt/nitro-runtimes/runtime.XXXXXXXX)"
+ if "$PYTHON" -m venv "$NEW_RUNTIME" >/dev/null 2>&1 && "$NEW_RUNTIME/bin/python" -m pip install --disable-pip-version-check 'PyYAML>=6.0,<7'; then
+  PYTHON="$NEW_RUNTIME/bin/python"
  else
-  rm -rf /opt/nitro-runtime; mkdir -p /opt/nitro-runtime
-  if "$PYTHON" -m pip install --disable-pip-version-check --target /opt/nitro-runtime 'PyYAML>=6.0,<7'; then
-   RUNTIME_SITE=/opt/nitro-runtime
+  if "$PYTHON" -m pip install --disable-pip-version-check --target "$NEW_RUNTIME/site" 'PyYAML>=6.0,<7'; then
+   RUNTIME_SITE="$NEW_RUNTIME/site"
   else
    echo 'Could not install PyYAML. Install python3-pyyaml (or python3-yaml), then retry.' >&2; exit 1
   fi
@@ -176,6 +200,14 @@ if ! "$PYTHON" -c 'import yaml' >/dev/null 2>&1; then
 fi
 RUNTIME_PATH="${RUNTIME_SITE:+:$RUNTIME_SITE}"
 PYTHONPATH="/opt/nitro$RUNTIME_PATH" "$PYTHON" -c 'import sqlite3,ssl,yaml; from zoneinfo import ZoneInfo;ZoneInfo("Asia/Yangon")' || { echo 'Python runtime check failed (sqlite3, ssl, yaml or tzdata missing).' >&2; exit 1; }
+if [[ "$SENSOR" != unchanged ]] && ! command -v suricata >/dev/null 2>&1; then
+ echo 'Suricata was requested but is unavailable. Enable an approved OS repository and install it, then retry.' >&2;exit 1
+fi
+if ((DEPS_ONLY)); then
+ printf 'Dependency verification passed: %s (Python, SQLite, TLS, YAML, timezone data).\n' "$PYTHON"
+ echo 'No Nitro application, users, service, network or firewall configuration was installed.'
+ exit 0
+fi
 "$PYTHON" - "$HOST" "$LAN_SOURCE" <<'PY'
 import ipaddress,sys
 ipaddress.ip_address(sys.argv[1])
@@ -194,6 +226,10 @@ PY
  TLS_ARGS="--cert $TLS_CERT --key $TLS_KEY"
 fi
 install -d -m 750 "$DATA_DIR"
+mkdir -p "$(dirname "$APP_DIR")" "$(dirname "$SERVICE")"
+command -v flock >/dev/null || { echo 'Install util-linux (flock) before installing Nitro.' >&2;exit 1; }
+exec 9>"$DATA_DIR/install.lock"
+flock -n 9 || { echo 'Another Nitro installation is running.' >&2;exit 1; }
 BACKUP="$(mktemp -d /var/lib/nitro/install-backup.XXXXXXXX)"
 chmod 700 "$BACKUP"
 STAGE="$(mktemp -d /opt/nitro-stage.XXXXXXXX)"
@@ -202,7 +238,8 @@ tar -C "$SRC_DIR" --exclude='__pycache__' --exclude='*.pyc' -cf - nitro deploy c
 "$PYTHON" -m compileall -q "$STAGE/nitro"
 [[ ! -f "$SERVICE" ]] || cp -a "$SERVICE" "$BACKUP/nitro.service"
 [[ ! -f /usr/local/bin/nitro ]] || cp -a /usr/local/bin/nitro "$BACKUP/nitro-cli"
-[[ ! -d "$APP_DIR" ]] || cp -a "$APP_DIR" "$BACKUP/app"
+RECOVERY=/etc/systemd/system/nitro-network-recovery.service
+[[ ! -f "$RECOVERY" ]] || cp -a "$RECOVERY" "$BACKUP/network-recovery.service"
 "$PYTHON" - "$DATA_DIR/nitro.db" "$BACKUP/nitro.db" <<'PY'
 import sqlite3,sys,pathlib
 if pathlib.Path(sys.argv[1]).exists():
@@ -210,23 +247,29 @@ if pathlib.Path(sys.argv[1]).exists():
 PY
 WAS_ACTIVE=0
 systemctl is-active --quiet nitro && WAS_ACTIVE=1
+APP_TOUCHED=0
 rollback() {
  trap - ERR
  echo "Installation failed. Restoring application and service from $BACKUP" >&2
  systemctl stop nitro || true
  # Preserve the failed tree for review, then restore an exact application tree.
- if [[ -d "$APP_DIR" ]]; then mv "$APP_DIR" "$BACKUP/failed-app"; fi
- if [[ -d "$BACKUP/app" ]]; then cp -a "$BACKUP/app" "$APP_DIR"; fi
+ if ((APP_TOUCHED)); then
+  if [[ -d "$APP_DIR" ]]; then mv "$APP_DIR" "$BACKUP/failed-app"; fi
+  if [[ -d "$BACKUP/app" ]]; then cp -a "$BACKUP/app" "$APP_DIR"; fi
+ fi
  # Keep the current evidence database. Its consistent pre-upgrade backup is available.
  if [[ -f "$BACKUP/nitro.service" ]]; then cp -a "$BACKUP/nitro.service" "$SERVICE"; else unlink "$SERVICE" 2>/dev/null || true; fi
  if [[ -f "$BACKUP/nitro-cli" ]]; then cp -a "$BACKUP/nitro-cli" /usr/local/bin/nitro; else unlink /usr/local/bin/nitro 2>/dev/null || true; fi
+ if [[ -f "$BACKUP/network-recovery.service" ]]; then cp -a "$BACKUP/network-recovery.service" "$RECOVERY"; else unlink "$RECOVERY" 2>/dev/null || true; fi
  systemctl daemon-reload
  if ((WAS_ACTIVE)); then systemctl restart nitro || true; else systemctl stop nitro || true; fi
  exit 1
 }
 trap rollback ERR
-install -d -m 755 "$APP_DIR"
-cp -a "$STAGE/." "$APP_DIR/"
+systemctl stop nitro 2>/dev/null || [[ ! -f "$SERVICE" ]]
+[[ ! -d "$APP_DIR" ]] || mv "$APP_DIR" "$BACKUP/app"
+APP_TOUCHED=1
+mv "$STAGE" "$APP_DIR"
 chmod -R go-w "$APP_DIR/nitro" "$APP_DIR/deploy"
 if command -v restorecon >/dev/null 2>&1; then restorecon -RF "$APP_DIR" "$DATA_DIR"; fi
 if [[ ! -f "$SERVICE" ]]; then
@@ -271,7 +314,7 @@ with Store(root/'nitro.db') as s:
   auth.seed_admin(s)
 PY
 if [[ -f "$APP_DIR/deploy/debian/nitro-network-recovery.service" ]]; then
- sed "s|/usr/bin/python3|$PYTHON|g" "$APP_DIR/deploy/debian/nitro-network-recovery.service" > /etc/systemd/system/nitro-network-recovery.service
+ sed -e "s|/usr/bin/python3|$PYTHON|g" -e "s|Environment=PYTHONPATH=/opt/nitro|Environment=PYTHONPATH=/opt/nitro$RUNTIME_PATH|" "$APP_DIR/deploy/debian/nitro-network-recovery.service" > /etc/systemd/system/nitro-network-recovery.service
  chmod 644 /etc/systemd/system/nitro-network-recovery.service
 fi
 systemctl daemon-reload
@@ -280,12 +323,17 @@ if [[ -f /etc/systemd/system/nitro-network-recovery.service ]]; then
 fi
 systemctl enable nitro
 systemctl restart nitro
-sleep 2
+if ! MAIN_PID="$(systemctl show nitro --property=MainPID --value)"; then rollback;fi
+if ! READINESS="$(PYTHONPATH="$APP_DIR$RUNTIME_PATH" "$PYTHON" "$APP_DIR/deploy/install-health.py" --pid "$MAIN_PID" --timeout 45)"; then rollback;fi
+echo "$READINESS"
+CONSOLE_URL="${READINESS#Readiness verified: }"
+if ! PORT="$("$PYTHON" -c 'from urllib.parse import urlsplit;import sys;print(urlsplit(sys.argv[1]).port)' "$CONSOLE_URL")"; then rollback;fi
+if [[ "$SENSOR" == inline ]]; then
+ for port in "${ports[@]}"; do
+  ((10#$port != PORT)) || { echo 'Inline ports include the existing Nitro listener. Installation aborted.' >&2;false; }
+ done
+fi
 systemctl is-active --quiet nitro
-"$PYTHON" - "$STAGE" <<'PYTHON_CLEANUP'
-import shutil,sys
-shutil.rmtree(sys.argv[1])
-PYTHON_CLEANUP
 trap - ERR
 # Optional scoped access rule; never enables or reloads a firewall daemon.
 if ((DO_FIREWALL)) && [[ -n "$LAN_SOURCE" ]]; then
@@ -309,7 +357,7 @@ if [[ "$SENSOR" != unchanged ]]; then
  (( ! REPLACE_VENDOR )) || SENSOR_ARGS+=(--replace-vendor)
  PYTHONPATH="$APP_DIR$RUNTIME_PATH" "$PYTHON" "$APP_DIR/deploy/install-passive-sensor.py" --inline-ports "$INLINE_PORTS" "${SENSOR_ARGS[@]}"
 fi
-printf 'Console: %s://%s:%s/\n' "$([[ -n "$TLS_ARGS" ]] && echo https || echo http)" "$HOST" "$PORT"
+printf 'Local console: %s/\n' "$CONSOLE_URL"
 echo 'Local access: SSH forward this port, or configure an HTTPS reverse proxy.'
 echo 'NitroBan: built in. NitroWAF needs a compatible nginx/Apache ModSecurity connector and OWASP CRS. Use Host to attach it to the intended site.'
 echo 'Default install observes with dry run enabled. Review the allowlist and switch to active response in Settings when ready.'
